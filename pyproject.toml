@@ -1,2 +1,3 @@
 [tool.vercel]
 entrypoint = "apps.api.app.main:app"
+static = "apps/web/dist"

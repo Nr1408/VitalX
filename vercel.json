@@ -1,10 +1,16 @@
 {
   "framework": "fastapi",
-  "regions": ["sin1"],
+  "regions": [
+    "sin1"
+  ],
   "buildCommand": "bash build.sh",
+  "outputDirectory": "apps/web/dist",
   "functions": {
     "apps/api/app/main.py": {
       "includeFiles": "apps/web/dist/**"
     }
+  },
+  "env": {
+    "VITALX_WEB_DIR": "apps/web/dist"
   }
 }
