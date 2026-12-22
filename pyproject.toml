@@ -13,5 +13,5 @@ dependencies = [
 ]
 
 [tool.vercel]
-entrypoint = "apps.api.app.main:app"
-static = "apps/web/dist"
+entrypoint = "api.main:app"
+static = "web/dist"

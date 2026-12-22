@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import asyncio
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from api.config import settings
+from api.database import Base, SessionLocal, engine
+from api.routers import ai, connectors, dashboard, mobile_sync
+from api.seed import ensure_connectors, seed_demo_data
+from api.services.sync_scheduler import scheduler_loop
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        ensure_connectors(db)
+        if not settings.serverless and os.getenv("VITALX_SEED_DEMO", "1") == "1":
+            seed_demo_data(db, force=False)
+    finally:
+        db.close()
+    task = None if settings.serverless else asyncio.create_task(scheduler_loop())
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+
+
+app = FastAPI(
+    title="VitalX API",
+    description="Unified fitness analytics & AI recovery backend integrating Hevy, cardio, Simple Weight Tracker, and Huawei Health.",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins + ["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(dashboard.router)
+app.include_router(connectors.router)
+app.include_router(ai.router)
+app.include_router(mobile_sync.router)
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "service": "vitalx-api"}
+
+
+# Try multiple locations for web files
+web_dir = os.getenv("VITALX_WEB_DIR")
+if not web_dir:
+    base = Path(__file__).resolve()
+    
+    # Primary: check if web files are in the same directory as the API (copied by build.sh)
+    candidates = [
+        base.parent / "web",  # apps/api/app/web (sibling to main.py)
+        base.parent.parent / "web",  # apps/api/web
+        base.parent.parent.parent / "web" / "dist",  # apps/web/dist
+        Path.cwd() / "apps" / "web" / "dist",
+        Path("/vercel/path0/apps/web/dist"),
+    ]
+    
+    for candidate in candidates:
+        if candidate.exists() and candidate.is_dir() and (candidate / "index.html").exists():
+            web_dir = str(candidate)
+            print(f"[VitalX] ✅ Found web UI at: {web_dir}")
+            break
+    
+    if not web_dir:
+        print(f"[VitalX] ⚠️  Could not find web UI. Checked:")
+        print(f"  CWD: {Path.cwd()}")
+        for candidate in candidates:
+            print(f"  - {candidate} (exists: {candidate.exists()})")
+
+if web_dir and Path(web_dir).is_dir():
+    app.mount("/", StaticFiles(directory=web_dir, html=True), name="dashboard")
+    print(f"[VitalX] 🚀 Serving web dashboard")
+else:
+    print(f"[VitalX] ⚠️  API-only mode")
