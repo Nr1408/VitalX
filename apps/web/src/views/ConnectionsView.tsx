@@ -1,0 +1,506 @@
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  Database,
+  ExternalLink,
+  RefreshCw,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  Upload,
+  UtensilsCrossed,
+} from 'lucide-react';
+import { api } from '../api';
+import type { ConnectorInfo, MobilePairingInfo, SyncLog, SyncSchedule } from '../types';
+
+interface Props {
+  hasDemo: boolean;
+  onRefresh: () => Promise<void>;
+}
+
+const statusBadge = (status: string) => {
+  if (status === 'connected') return 'bg-pulse/15 text-pulse border-pulse/30';
+  if (status === 'awaiting_mobile') return 'bg-amberWarn/15 text-amberWarn border-amberWarn/30';
+  if (status === 'configured' || status === 'ready') return 'bg-cyanGlow/15 text-cyanGlow border-cyanGlow/30';
+  return 'bg-slate-800 text-slate-400 border-borderSubtle';
+};
+
+export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
+  const [connectors, setConnectors] = useState<ConnectorInfo[]>([]);
+  const [logs, setLogs] = useState<SyncLog[]>([]);
+  const [mobileInfo, setMobileInfo] = useState<MobilePairingInfo | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const [hevyKey, setHevyKey] = useState('');
+  const [stravaId, setStravaId] = useState('');
+  const [stravaSecret, setStravaSecret] = useState('');
+  const [aiProvider, setAiProvider] = useState('builtin');
+  const [aiKey, setAiKey] = useState('');
+  const [aiModel, setAiModel] = useState('gemini-2.5-flash');
+  const [schedule, setSchedule] = useState<SyncSchedule | null>(null);
+  const [slotsText, setSlotsText] = useState('07:30, 12:30, 18:00, 22:30');
+  const [schedEnabled, setSchedEnabled] = useState(true);
+
+  const load = async () => {
+    const [res, mInfo, sched] = await Promise.all([api.getConnectors(), api.getMobileInfo(), api.getSyncSchedule()]);
+    setConnectors(res.connectors);
+    setLogs(res.logs);
+    setMobileInfo(mInfo);
+    setSchedule(sched);
+    setSlotsText(sched.slots.join(', '));
+    setSchedEnabled(sched.enabled);
+    const aiCfg = res.connectors.find((c) => c.key === 'ai_provider')?.config;
+    if (aiCfg?.provider) setAiProvider(aiCfg.provider);
+    if (aiCfg?.gemini_model) setAiModel(aiCfg.gemini_model);
+    const stravaCfg = res.connectors.find((c) => c.key === 'strava')?.config;
+    if (stravaCfg?.client_id) setStravaId(stravaCfg.client_id);
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const flash = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 5000);
+  };
+
+  const handleUpload = async (key: string, endpoint: string, file?: File | null) => {
+    if (!file) return;
+    setBusy(key);
+    try {
+      const res = await api.uploadFile(endpoint, file);
+      flash(res.message);
+      await Promise.all([load(), onRefresh()]);
+    } catch (err: any) {
+      flash(`Upload error: ${err.message}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runAction = async (key: string, fn: () => Promise<{ message?: string }>) => {
+    setBusy(key);
+    try {
+      const res = await fn();
+      if (res?.message) flash(res.message);
+      await Promise.all([load(), onRefresh()]);
+    } catch (err: any) {
+      flash(`Error: ${err.message}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const byKey = (k: string) => connectors.find((c) => c.key === k);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-white">Connections & Sync Center</h2>
+          <p className="text-xs text-slate-400">Connect APIs, import exports, or pair the VitalX mobile companion app</p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={() => runAction('demo-load', api.loadDemo)}
+            disabled={busy === 'demo-load'}
+            className="vx-btn-secondary text-xs"
+          >
+            <Database className="h-3.5 w-3.5" /> Reload Demo Data
+          </button>
+          {hasDemo && (
+            <button
+              onClick={() => runAction('demo-clear', api.clearDemo)}
+              disabled={busy === 'demo-clear'}
+              className="vx-btn-secondary border-roseAlert/30 text-xs text-roseAlert hover:border-roseAlert"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Clear Demo Data
+            </button>
+          )}
+        </div>
+      </div>
+
+      {toast && (
+        <div className="flex items-center gap-2 rounded-xl border border-pulse/40 bg-pulse/10 px-4 py-3 text-sm text-pulse">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        {/* Hevy */}
+        <div className="vx-card p-6">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-bold text-white">Hevy Workouts</h3>
+              <p className="text-xs text-slate-400">Sync sessions through Health Connect. Shared links can supply sets. CSV import is also available.</p>
+            </div>
+            <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${statusBadge(byKey('hevy')?.status || 'ready')}`}>
+              {byKey('hevy')?.status || 'ready'}
+            </span>
+          </div>
+          <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-borderSubtle bg-obsidian/40 px-4 py-5 text-center transition hover:border-violetLift/60">
+            <Upload className="mb-1.5 h-5 w-5 text-violetLift" />
+            <span className="text-sm font-medium text-slate-200">Upload Hevy Workouts CSV</span>
+            <span className="mt-0.5 text-xs text-slate-500">No Pro subscription required — imports sets, reps, RPE & PRs</span>
+            <input type="file" accept=".csv" className="hidden" onChange={(e) => handleUpload('hevy-csv', '/api/v1/connectors/hevy/import', e.target.files?.[0])} />
+          </label>
+          <details className="mt-3 text-xs text-slate-400">
+            <summary className="cursor-pointer hover:text-slate-200">Optional: Hevy Pro API Key Sync</summary>
+            <div className="mt-2 flex gap-2">
+              <input
+                type="password"
+                placeholder={byKey('hevy')?.config?.api_key_set ? 'API key saved (enter to replace)' : 'Paste Hevy Pro API key'}
+                value={hevyKey}
+                onChange={(e) => setHevyKey(e.target.value)}
+                className="vx-input"
+              />
+              <button
+                onClick={() =>
+                  runAction('hevy-save', async () => {
+                    await api.updateConnector('hevy', { api_key: hevyKey });
+                    setHevyKey('');
+                    return { message: 'Hevy API key saved.' };
+                  })
+                }
+                className="vx-btn-secondary shrink-0 text-xs"
+              >
+                Save
+              </button>
+              <button onClick={() => runAction('hevy-sync', api.syncHevy)} disabled={busy === 'hevy-sync'} className="vx-btn-primary shrink-0 text-xs">
+                <RefreshCw className="h-3.5 w-3.5" /> Sync
+              </button>
+            </div>
+          </details>
+          {byKey('hevy')?.last_message && <p className="mt-2.5 text-xs text-slate-500">{byKey('hevy')?.last_message}</p>}
+        </div>
+
+        {/* Strava */}
+        <div className="vx-card p-6">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-bold text-white">Strava Cardio</h3>
+              <p className="text-xs text-slate-400">Reads sessions written to Health Connect. CSV import is also available.</p>
+            </div>
+            <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${statusBadge(byKey('strava')?.status || 'ready')}`}>
+              {byKey('strava')?.status || 'ready'}
+            </span>
+          </div>
+          <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-borderSubtle bg-obsidian/40 px-4 py-5 text-center transition hover:border-cyanGlow/60">
+            <Upload className="mb-1.5 h-5 w-5 text-cyanGlow" />
+            <span className="text-sm font-medium text-slate-200">Upload Strava activities.csv</span>
+            <span className="mt-0.5 text-xs text-slate-500">No Pro API required — imports runs, rides, pace, HR & elevation</span>
+            <input type="file" accept=".csv" className="hidden" onChange={(e) => handleUpload('strava-csv', '/api/v1/connectors/strava/import', e.target.files?.[0])} />
+          </label>
+          <details className="mt-3 text-xs text-slate-400">
+            <summary className="cursor-pointer hover:text-slate-200">Optional: Strava API OAuth Sync</summary>
+            <div className="mt-2 space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <input placeholder="Client ID" value={stravaId} onChange={(e) => setStravaId(e.target.value)} className="vx-input" />
+                <input
+                  type="password"
+                  placeholder={byKey('strava')?.config?.client_secret_set ? 'Secret saved' : 'Client Secret'}
+                  value={stravaSecret}
+                  onChange={(e) => setStravaSecret(e.target.value)}
+                  className="vx-input"
+                />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() =>
+                    runAction('strava-save', async () => {
+                      await api.updateConnector('strava', { client_id: stravaId, client_secret: stravaSecret });
+                      setStravaSecret('');
+                      return { message: 'Strava credentials saved.' };
+                    })
+                  }
+                  className="vx-btn-secondary text-xs"
+                >
+                  Save Keys
+                </button>
+                <button
+                  onClick={async () => {
+                    try {
+                      const { url } = await api.getStravaAuthUrl();
+                      window.open(url, '_blank', 'noopener');
+                    } catch (err: any) {
+                      flash(err.message);
+                    }
+                  }}
+                  className="vx-btn-secondary text-xs"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" /> Authorize OAuth
+                </button>
+                <button onClick={() => runAction('strava-sync', api.syncStrava)} className="vx-btn-primary text-xs">
+                  <RefreshCw className="h-3.5 w-3.5" /> Sync Strava
+                </button>
+              </div>
+            </div>
+          </details>
+          {byKey('strava')?.last_message && <p className="mt-2.5 text-xs text-slate-500">{byKey('strava')?.last_message}</p>}
+        </div>
+
+        {/* Simple Weight Tracker */}
+        <div className="vx-card p-6">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-bold text-white">OpenScale</h3>
+              <p className="text-xs text-slate-400">Sync weight and body fat through Health Connect, or import a CSV/JSON export.</p>
+            </div>
+            <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${statusBadge(byKey('simple_weight_tracker')?.status || 'ready')}`}>
+              {byKey('simple_weight_tracker')?.status || 'ready'}
+            </span>
+          </div>
+          <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-borderSubtle bg-obsidian/40 px-4 py-6 text-center transition hover:border-pulse/60">
+            <Upload className="mb-2 h-6 w-6 text-violetLift" />
+            <span className="text-sm font-medium text-slate-200">Upload weight CSV or JSON</span>
+            <span className="mt-1 text-xs text-slate-500">Auto-detects date, weight (kg/lbs), body fat %, BMI, notes</span>
+            <input
+              type="file"
+              accept=".csv,.json"
+              className="hidden"
+              onChange={(e) => handleUpload('weight', '/api/v1/connectors/weight/import', e.target.files?.[0])}
+            />
+          </label>
+          {byKey('simple_weight_tracker')?.last_message && (
+            <p className="mt-2.5 text-xs text-slate-500">{byKey('simple_weight_tracker')?.last_message}</p>
+          )}
+        </div>
+
+        {/* Gadgetbridge (Watch → Health Connect) */}
+        <div className="vx-card p-6">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-bold text-white">Gadgetbridge (Watch → Health Connect)</h3>
+              <p className="text-xs text-slate-400">Auto-synced 4× daily via Android Health Connect — no paid bridge app needed</p>
+            </div>
+            <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${statusBadge(byKey('huawei_health')?.status || 'connected')}`}>
+              {byKey('huawei_health')?.status || 'connected'}
+            </span>
+          </div>
+          <div className="mb-3 rounded-xl border border-pulse/25 bg-pulse/5 p-3 text-xs text-slate-300">
+            Reads <strong>Sleep</strong>, <strong>Resting HR</strong>, <strong>Heart Rate</strong>, <strong>Steps</strong>, and{' '}
+            <strong>Exercise Sessions</strong> straight from Google Health Connect via VitalX Mobile.
+          </div>
+          <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-borderSubtle bg-obsidian/40 px-4 py-4 text-center transition hover:border-cyanGlow/60">
+            <Upload className="mb-1.5 h-5 w-5 text-cyanGlow" />
+            <span className="text-xs font-medium text-slate-200">Optional: Manual .ZIP / .JSON / .CSV Biometrics Import</span>
+            <input
+              type="file"
+              accept=".zip,.json,.csv"
+              className="hidden"
+              onChange={(e) => handleUpload('huawei', '/api/v1/connectors/huawei/import', e.target.files?.[0])}
+            />
+          </label>
+          {byKey('huawei_health')?.last_message && (
+            <p className="mt-2.5 text-xs text-slate-500">{byKey('huawei_health')?.last_message}</p>
+          )}
+        </div>
+
+        {/* MyFitnessPal */}
+        <div className="vx-card p-6">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <UtensilsCrossed className="h-4 w-4 text-amberWarn" />
+              <div>
+                <h3 className="text-base font-bold text-white">MyFitnessPal</h3>
+                <p className="text-xs text-slate-400">Auto-synced via Android Health Connect or CSV import</p>
+              </div>
+            </div>
+            <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${statusBadge(byKey('myfitnesspal')?.status || 'ready')}`}>
+              {byKey('myfitnesspal')?.status || 'ready'}
+            </span>
+          </div>
+          <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-borderSubtle bg-obsidian/40 px-4 py-6 text-center transition hover:border-amberWarn/60">
+            <Upload className="mb-2 h-6 w-6 text-amberWarn" />
+            <span className="text-sm font-medium text-slate-200">Upload MyFitnessPal Nutrition CSV</span>
+            <span className="mt-1 text-xs text-slate-500">Imports daily meals, calories, protein, carbs, fat, fiber & sodium</span>
+            <input
+              type="file"
+              accept=".csv"
+              className="hidden"
+              onChange={(e) => handleUpload('mfp', '/api/v1/connectors/myfitnesspal/import', e.target.files?.[0])}
+            />
+          </label>
+          {byKey('myfitnesspal')?.last_message && (
+            <p className="mt-2.5 text-xs text-slate-500">{byKey('myfitnesspal')?.last_message}</p>
+          )}
+        </div>
+
+        {/* Auto Sync Schedule */}
+        <div className="vx-card p-6">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-pulse" />
+              <div>
+                <h3 className="text-base font-bold text-white">Auto Sync Schedule (4× Daily)</h3>
+                <p className="text-xs text-slate-400">Syncs Hevy, Strava + refreshes AI brief across the day</p>
+              </div>
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={schedEnabled}
+                onChange={(e) => setSchedEnabled(e.target.checked)}
+                className="accent-pulse"
+              />
+              Enabled
+            </label>
+          </div>
+          <label className="mb-1 block text-xs text-slate-400">Daily Sync Slots (24h local time, comma-separated)</label>
+          <input value={slotsText} onChange={(e) => setSlotsText(e.target.value)} className="vx-input" />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              onClick={() =>
+                runAction('sched-save', async () => {
+                  const slots = slotsText
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  const res = await api.updateSyncSchedule({ enabled: schedEnabled, slots, auto_analyze_after_sync: true });
+                  return { message: `Saved schedule: ${res.slots.join(', ')}` };
+                })
+              }
+              className="vx-btn-secondary text-xs"
+            >
+              Save Schedule
+            </button>
+            <button
+              onClick={() =>
+                runAction('sync-all', async () => {
+                  await api.syncAllSources();
+                  return { message: 'Triggered unified sync across all cloud sources + AI refresh.' };
+                })
+              }
+              disabled={busy === 'sync-all'}
+              className="vx-btn-primary text-xs"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> {busy === 'sync-all' ? 'Syncing...' : 'Sync All Sources Now'}
+            </button>
+          </div>
+          {schedule?.last_message && <p className="mt-2.5 text-xs text-slate-500">{schedule.last_message}</p>}
+        </div>
+      </div>
+
+      {/* Mobile Companion + AI Provider */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <div className="vx-card p-6">
+          <div className="mb-3 flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-pulse/15 text-pulse">
+              <Smartphone className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-white">VitalX Mobile Companion (Health Connect)</h3>
+              <p className="text-xs text-slate-400">Reads Hevy, Strava, Gadgetbridge, MyFitnessPal and OpenScale via Health Connect.</p>
+            </div>
+          </div>
+          {mobileInfo && (
+            <div className="space-y-2.5 rounded-xl border border-borderSubtle bg-obsidian/60 p-4 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">API Server URL</span>
+                <code className="text-pulse">{mobileInfo.api_url}</code>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Sync Token</span>
+                <code className="text-cyanGlow">{mobileInfo.sync_token}</code>
+              </div>
+              <div className="border-t border-borderSubtle/70 pt-2.5 text-slate-400">
+                {mobileInfo.instructions.map((line, i) => (
+                  <p key={i} className="mt-1">
+                    {line}
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="vx-card p-6">
+          <div className="mb-3 flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violetLift/15 text-violetLift">
+              <Sparkles className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-white">AI Recovery Engine</h3>
+              <p className="text-xs text-slate-400">Use Built-in Coach (no key), Gemini, OpenAI, Anthropic, or Ollama</p>
+            </div>
+          </div>
+          <div className="space-y-3">
+            <select value={aiProvider} onChange={(e) => setAiProvider(e.target.value)} className="vx-input">
+              <option value="builtin">Built-in Sports Science Engine (Free, Local)</option>
+              <option value="gemini">Google Gemini API</option>
+              <option value="openai">OpenAI API</option>
+              <option value="anthropic">Anthropic Claude API</option>
+              <option value="ollama">Local Ollama</option>
+            </select>
+            {aiProvider !== 'builtin' && aiProvider !== 'ollama' && (
+              <input
+                type="password"
+                placeholder={`Paste ${aiProvider.toUpperCase()} API key`}
+                value={aiKey}
+                onChange={(e) => setAiKey(e.target.value)}
+                className="vx-input"
+              />
+            )}
+            <input
+              type="text"
+              placeholder="Model name (e.g. gemini-2.5-flash, gpt-4o-mini)"
+              value={aiModel}
+              onChange={(e) => setAiModel(e.target.value)}
+              className="vx-input"
+            />
+            <button
+              onClick={() =>
+                runAction('ai-save', async () => {
+                  const payload: Record<string, any> = { provider: aiProvider };
+                  if (aiProvider === 'gemini') {
+                    if (aiKey) payload.gemini_api_key = aiKey;
+                    payload.gemini_model = aiModel;
+                  } else if (aiProvider === 'openai') {
+                    if (aiKey) payload.openai_api_key = aiKey;
+                    payload.openai_model = aiModel;
+                  } else if (aiProvider === 'anthropic') {
+                    if (aiKey) payload.anthropic_api_key = aiKey;
+                    payload.anthropic_model = aiModel;
+                  } else if (aiProvider === 'ollama') {
+                    payload.ollama_model = aiModel;
+                  }
+                  await api.updateConnector('ai_provider', payload);
+                  setAiKey('');
+                  return { message: `AI engine switched to ${aiProvider}.` };
+                })
+              }
+              className="vx-btn-primary text-xs"
+            >
+              Save AI Settings
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Sync Activity Log */}
+      <div className="vx-card p-6">
+        <h3 className="mb-3 text-sm font-bold text-white">Recent Sync & Import Logs</h3>
+        <div className="space-y-2 text-xs">
+          {logs.slice(0, 8).map((l) => (
+            <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-obsidian/50 px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    l.status === 'success' ? 'bg-pulse' : l.status === 'error' ? 'bg-roseAlert' : 'bg-cyanGlow'
+                  }`}
+                />
+                <span className="font-semibold uppercase text-slate-300">{l.source}</span>
+                <span className="text-slate-400">{l.message}</span>
+              </div>
+              <span className="text-slate-500">{new Date(l.created_at).toLocaleString()}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};

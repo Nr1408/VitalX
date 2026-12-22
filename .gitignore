@@ -1,0 +1,18 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.db
+.env
+
+# Node / Web / Expo
+node_modules/
+dist/
+.expo/
+android/
+ios/
+*.log
+artifacts/
+.vitalx-cloud/
+.neon
+.vercel/
