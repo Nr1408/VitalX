@@ -225,13 +225,13 @@ class AIChatResponse(BaseModel):
 
 
 class RecoveryBreakdown(BaseModel):
-    score: int
+    score: int | None
     status: str
     headline: str
-    sleep_component: float
-    rhr_component: float
-    load_component: float
-    acwr: float
+    sleep_component: float | None
+    rhr_component: float | None
+    load_component: float | None
+    acwr: float | None
     sleep_hours_latest: float | None
     sleep_baseline: float | None
     rhr_latest: float | None

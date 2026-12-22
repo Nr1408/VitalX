@@ -4,17 +4,21 @@ import Svg, { Circle } from 'react-native-svg';
 import { colors } from '../theme/colors';
 
 interface RecoveryRingProps {
-  score: number;
-  status: 'optimal' | 'moderate' | 'low';
+  score: number | null;
+  status: 'optimal' | 'moderate' | 'low' | 'unknown';
   headline?: string;
 }
 
 export function RecoveryRing({ score, status, headline }: RecoveryRingProps) {
   const r = 64;
   const circ = 2 * Math.PI * r;
-  const offset = circ - (score / 100) * circ;
+  const offset = circ - ((score ?? 0) / 100) * circ;
 
-  const ringColor = status === 'optimal' ? colors.pulse : status === 'moderate' ? colors.amber : colors.rose;
+  const ringColor =
+    status === 'optimal' ? colors.pulse
+      : status === 'moderate' ? colors.amber
+        : status === 'low' ? colors.rose
+          : colors.dim;
 
   return (
     <View style={styles.container}>
@@ -34,8 +38,8 @@ export function RecoveryRing({ score, status, headline }: RecoveryRingProps) {
           />
         </Svg>
         <View style={styles.ringCenter}>
-          <Text style={styles.scoreText}>{score}</Text>
-          <Text style={styles.scoreSub}>/ 100</Text>
+          <Text style={styles.scoreText}>{score ?? '—'}</Text>
+          <Text style={styles.scoreSub}>{score == null ? 'insufficient data' : '/ 100'}</Text>
         </View>
       </View>
       {headline && <Text style={[styles.headline, { color: ringColor }]}>{headline}</Text>}

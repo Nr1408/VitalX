@@ -18,10 +18,13 @@ export function ComposedChart({ data, xKey, bars = [], lines = [], height = 280 
 
   // For now, just show lines since react-native-chart-kit doesn't support composed charts well
   // We'll combine bar and line data into multiple line datasets
-  const allKeys = [...bars.map(b => ({ key: b.key, color: b.color })), ...lines.map(l => ({ key: l.key, color: l.color }))];
+  const completeLines = lines.filter((line) =>
+    data.every((item) => typeof item[line.key] === 'number' && Number.isFinite(item[line.key]))
+  );
+  const allKeys = [...bars.map(b => ({ key: b.key, color: b.color })), ...completeLines.map(l => ({ key: l.key, color: l.color }))];
   
   const datasets = allKeys.map((item) => ({
-    data: data.map((d) => d[item.key] || 0),
+    data: data.map((d) => typeof d[item.key] === 'number' && Number.isFinite(d[item.key]) ? d[item.key] : 0),
     color: () => item.color,
     strokeWidth: lines.some(l => l.key === item.key) ? 2 : 3,
   }));

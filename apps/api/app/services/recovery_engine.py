@@ -22,9 +22,7 @@ def _daily_training_loads(db: Session, start_day: date, end_day: date) -> dict[d
     for w in workouts:
         d = w.started_at.date()
         if start_day <= d <= end_day:
-            # Normalize strength load: volume + duration + RPE weighting
-            rpe_factor = (w.avg_rpe or 7.5) / 7.5
-            s_load = (w.duration_minutes * 0.8 + (w.total_volume_kg / 220.0)) * rpe_factor
+            s_load = w.duration_minutes * _clamp(w.avg_rpe, 0.0, 10.0) if w.avg_rpe is not None else 0.0
             loads[d]["strength_load"] += round(s_load, 1)
             loads[d]["volume_kg"] += w.total_volume_kg
             loads[d]["total_load"] += round(s_load, 1)
@@ -33,12 +31,7 @@ def _daily_training_loads(db: Session, start_day: date, end_day: date) -> dict[d
     for c in cardios:
         d = c.started_at.date()
         if start_day <= d <= end_day:
-            if c.suffer_score and c.suffer_score > 0:
-                c_load = c.suffer_score * 1.1
-            else:
-                hr_mult = ((c.avg_hr or 140.0) - 100.0) / 55.0
-                hr_mult = _clamp(hr_mult, 0.5, 1.8)
-                c_load = c.duration_minutes * hr_mult
+            c_load = c.duration_minutes
             loads[d]["cardio_load"] += round(c_load, 1)
             loads[d]["cardio_km"] += c.distance_km
             loads[d]["total_load"] += round(c_load, 1)
@@ -46,74 +39,86 @@ def _daily_training_loads(db: Session, start_day: date, end_day: date) -> dict[d
     return loads
 
 
+def _training_acwr(loads: dict[date, dict[str, float]], reference_day: date) -> float | None:
+    ratios = []
+    for key in ("strength_load", "cardio_load"):
+        acute = sum(loads[reference_day - timedelta(days=i)][key] for i in range(7)) / 7.0
+        chronic = sum(loads[reference_day - timedelta(days=i)][key] for i in range(28)) / 28.0
+        if chronic > 0:
+            ratios.append(acute / chronic)
+    return round(max(ratios), 2) if ratios else None
+
+
 def _compute_day_score(
     bio: DailyBiometric | None,
-    sleep_baseline: float,
-    rhr_baseline: float,
-    acute_load: float,
-    chronic_load: float,
+    rhr_baseline: float | None,
+    hrv_baseline: float | None,
+    acwr: float | None,
 ) -> dict[str, Any]:
-    # 1. Sleep Component (0 - 100, weight 40%)
-    if bio and bio.sleep_hours is not None:
-        duration_score = _clamp((bio.sleep_hours / 8.0) * 100.0, 25.0, 105.0)
-        restorative_min = (bio.deep_sleep_min or 0.0) + (bio.rem_sleep_min or 0.0)
-        if restorative_min > 0:
-            # Target ~3.0h (180 min) of combined deep + REM
-            quality_score = _clamp((restorative_min / 180.0) * 100.0, 35.0, 105.0)
-        elif bio.sleep_score is not None:
-            quality_score = _clamp(bio.sleep_score, 30.0, 100.0)
-        else:
-            quality_score = duration_score
-        sleep_comp = _clamp(duration_score * 0.6 + quality_score * 0.4, 20.0, 100.0)
-    else:
-        sleep_comp = 72.0
+    sleep_comp = (
+        round(_clamp(bio.sleep_hours / 8.0 * 100.0, 0.0, 100.0), 1)
+        if bio and bio.sleep_hours is not None
+        else None
+    )
 
-    # 2. Resting HR Component (0 - 100, weight 30%)
-    if bio and bio.resting_hr is not None and rhr_baseline > 0:
-        rhr_delta = bio.resting_hr - rhr_baseline
-        # Lower RHR than baseline boosts recovery; elevated RHR signals fatigue/stress
-        rhr_comp = _clamp(84.0 - rhr_delta * 6.5, 25.0, 100.0)
-        if bio.hrv_ms is not None:
-            # Slight bonus/penalty if HRV present (simple midpoint ~55ms)
-            hrv_adj = _clamp((bio.hrv_ms - 55.0) * 0.35, -8.0, 8.0)
-            rhr_comp = _clamp(rhr_comp + hrv_adj, 25.0, 100.0)
-    else:
-        rhr_comp = 75.0
+    cardiovascular_scores: list[float] = []
+    if bio and bio.resting_hr is not None and rhr_baseline is not None and rhr_baseline > 0:
+        cardiovascular_scores.append(_clamp(100.0 - (bio.resting_hr - rhr_baseline) * 5.0, 0.0, 100.0))
+    if bio and bio.hrv_ms is not None and hrv_baseline is not None and hrv_baseline > 0:
+        cardiovascular_scores.append(_clamp(bio.hrv_ms / hrv_baseline * 100.0, 0.0, 100.0))
+    rhr_comp = round(sum(cardiovascular_scores) / len(cardiovascular_scores), 1) if cardiovascular_scores else None
 
-    # 3. Training Load Balance / ACWR Component (0 - 100, weight 30%)
-    acwr = round(acute_load / chronic_load, 2) if chronic_load > 1.0 else (1.0 if acute_load > 0 else 0.75)
-    if 0.8 <= acwr <= 1.25:
-        load_comp = 92.0 - abs(acwr - 1.02) * 35.0
-    elif acwr < 0.8:
-        # Fresh / slightly undertrained
-        load_comp = _clamp(84.0 - (0.8 - acwr) * 18.0, 62.0, 90.0)
-    else:
-        # Elevated fatigue / overreaching zone
-        load_comp = _clamp(82.0 - (acwr - 1.25) * 85.0, 22.0, 82.0)
+    load_comp = round(_clamp(100.0 - max(0.0, acwr - 1.3) * 50.0, 0.0, 100.0), 1) if acwr is not None else None
 
-    total_score = int(round(_clamp(sleep_comp * 0.40 + rhr_comp * 0.30 + load_comp * 0.30, 15, 99)))
-    if total_score >= 76:
+    weighted_components = [
+        (sleep_comp, 0.4),
+        (rhr_comp, 0.3),
+        (load_comp, 0.3),
+    ]
+    available_components = [(value, weight) for value, weight in weighted_components if value is not None]
+    score_coverage = round(sum(weight for _, weight in available_components) * 100)
+    if len(available_components) >= 2:
+        total_weight = sum(weight for _, weight in available_components)
+        total_score = int(round(sum(value * weight for value, weight in available_components) / total_weight))
+    else:
+        total_score = None
+
+    if total_score is None:
+        status = "unknown"
+        headline = "Not enough data yet"
+        advice = "At least two independent signal groups are needed. Sync sleep, recovery biometrics, and/or build training history."
+    elif total_score >= 80:
         status = "optimal"
-        headline = "Primed to Push"
-        advice = "Biometrics and training load are well balanced. Great day for heavy compounds, progressive overload, or a threshold run."
-    elif total_score >= 55:
+        headline = "Good Readiness"
+        advice = "Your available recovery signals look favorable. Use your normal training plan and adjust effort to how you feel."
+    elif total_score >= 60:
         status = "moderate"
         headline = "Moderate Readiness"
-        advice = "Recovery is solid but slightly taxed. Stick to your planned session with controlled RPE (7–8) or moderate Zone 2 cardio."
+        advice = "Some available signals suggest caution. Consider keeping intensity controlled and reassess how you feel during warm-up."
     else:
         status = "low"
         headline = "Prioritize Recovery"
-        advice = "Fatigue markers are elevated. Swap high-intensity work for mobility, an easy walk, and aim for 8+ hours of sleep tonight."
+        advice = "Your available signals are below their reference levels. Consider an easier session and prioritize sleep and recovery."
 
     return {
         "score": total_score,
         "status": status,
         "headline": headline,
         "readiness_advice": advice,
-        "sleep_component": round(sleep_comp, 1),
-        "rhr_component": round(rhr_comp, 1),
-        "load_component": round(load_comp, 1),
+        "sleep_component": sleep_comp,
+        "rhr_component": rhr_comp,
+        "load_component": load_comp,
         "acwr": acwr,
+        "score_coverage": score_coverage,
+        "score_method": (
+            "Estimate formula: sleep = clamp(hours/8 × 100); RHR = clamp(100 − 5 × (today − personal baseline in bpm)); "
+            "HRV = clamp(100 × today/personal baseline). Cardiovascular is the mean of available RHR/HRV scores. "
+            "Load = clamp(100 − 50 × max(0, ACWR − 1.3)); ACWR is the larger available strength/cardio ratio "
+            "(7-day mean daily load / 28-day mean daily load). Strength load is session duration × RPE; cardio load "
+            "is duration. These components are weighted 40/30/30, reweighted when missing, and require at least "
+            "two signal groups. Personal baselines require 3 readings in the prior 14 days. ACWR thresholds are "
+            "debated; this is a training estimate, not a clinically validated or diagnostic score."
+        ),
     }
 
 
@@ -127,33 +132,27 @@ def build_recovery_timeseries(db: Session, days: int = 30) -> list[dict[str, Any
     loads = _daily_training_loads(db, earliest_needed, end_day)
 
     bio_by_day = {b.day: b for b in bios}
-    sleep_vals = [b.sleep_hours for b in bios if b.sleep_hours is not None]
-    rhr_vals = [b.resting_hr for b in bios if b.resting_hr is not None]
-    default_sleep_base = sum(sleep_vals) / len(sleep_vals) if sleep_vals else 7.3
-    default_rhr_base = sum(rhr_vals) / len(rhr_vals) if rhr_vals else 56.0
-
     series: list[dict[str, Any]] = []
     start_day = end_day - timedelta(days=days - 1)
     cur = start_day
     while cur <= end_day:
-        # 14-day rolling baseline up to day-1
-        prev_sleep = [
-            bio_by_day[cur - timedelta(days=i)].sleep_hours
-            for i in range(1, 15)
-            if (cur - timedelta(days=i)) in bio_by_day and bio_by_day[cur - timedelta(days=i)].sleep_hours is not None
-        ]
+        # Personal cardiovascular baselines use at least three readings from the prior 14 days.
         prev_rhr = [
             bio_by_day[cur - timedelta(days=i)].resting_hr
             for i in range(1, 15)
             if (cur - timedelta(days=i)) in bio_by_day and bio_by_day[cur - timedelta(days=i)].resting_hr is not None
         ]
-        s_base = sum(prev_sleep) / len(prev_sleep) if prev_sleep else default_sleep_base
-        r_base = sum(prev_rhr) / len(prev_rhr) if prev_rhr else default_rhr_base
+        prev_hrv = [
+            bio_by_day[cur - timedelta(days=i)].hrv_ms
+            for i in range(1, 15)
+            if (cur - timedelta(days=i)) in bio_by_day and bio_by_day[cur - timedelta(days=i)].hrv_ms is not None
+        ]
+        r_base = sum(prev_rhr) / len(prev_rhr) if len(prev_rhr) >= 3 else None
+        h_base = sum(prev_hrv) / len(prev_hrv) if len(prev_hrv) >= 3 else None
 
-        acute = sum(loads[cur - timedelta(days=i)]["total_load"] for i in range(0, 7)) / 7.0
-        chronic = sum(loads[cur - timedelta(days=i)]["total_load"] for i in range(0, 28)) / 28.0
+        acwr = _training_acwr(loads, cur)
         bio = bio_by_day.get(cur)
-        res = _compute_day_score(bio, s_base, r_base, acute, chronic)
+        res = _compute_day_score(bio, r_base, h_base, acwr)
 
         series.append(
             {
@@ -188,22 +187,19 @@ def build_snapshot(db: Session) -> dict[str, Any]:
     week_cardio_km = round(sum(loads[today_ref - timedelta(days=i)]["cardio_km"] for i in range(0, 7)), 1)
     week_volume_kg = round(sum(loads[today_ref - timedelta(days=i)]["volume_kg"] for i in range(0, 7)), 1)
 
-    recent_bios_14 = bios[-14:] if bios else []
-    sleep_vals = [b.sleep_hours for b in recent_bios_14 if b.sleep_hours is not None]
-    rhr_vals = [b.resting_hr for b in recent_bios_14 if b.resting_hr is not None]
-    step_vals = [b.steps for b in recent_bios_14[-7:] if b.steps is not None]
+    recent_bios_7 = [b for b in bios if today_ref - timedelta(days=6) <= b.day <= today_ref]
+    prior_bios_14 = [b for b in bios if today_ref - timedelta(days=14) <= b.day < today_ref]
+    sleep_vals = [b.sleep_hours for b in prior_bios_14 if b.sleep_hours is not None]
+    rhr_vals = [b.resting_hr for b in prior_bios_14 if b.resting_hr is not None]
+    hrv_vals = [b.hrv_ms for b in prior_bios_14 if b.hrv_ms is not None]
+    step_vals = [b.steps for b in recent_bios_7 if b.steps is not None]
 
-    sleep_base = round(sum(sleep_vals) / len(sleep_vals), 2) if sleep_vals else None
-    rhr_base = round(sum(rhr_vals) / len(rhr_vals), 1) if rhr_vals else None
+    sleep_base = round(sum(sleep_vals) / len(sleep_vals), 2) if len(sleep_vals) >= 3 else None
+    rhr_base = round(sum(rhr_vals) / len(rhr_vals), 1) if len(rhr_vals) >= 3 else None
+    hrv_base = round(sum(hrv_vals) / len(hrv_vals), 1) if len(hrv_vals) >= 3 else None
     steps_avg_7d = int(round(sum(step_vals) / len(step_vals))) if step_vals else None
 
-    score_info = _compute_day_score(
-        latest_bio,
-        sleep_base or 7.3,
-        rhr_base or 56.0,
-        acute,
-        chronic,
-    )
+    score_info = _compute_day_score(latest_bio, rhr_base, hrv_base, _training_acwr(loads, today_ref))
 
     weights = db.query(BodyMetric).order_by(BodyMetric.measured_at.asc()).all()
     latest_weight = weights[-1].weight_kg if weights else None
@@ -247,6 +243,7 @@ def build_snapshot(db: Session) -> dict[str, Any]:
         "rhr_latest": latest_bio.resting_hr if latest_bio else None,
         "rhr_baseline": rhr_base,
         "hrv_latest": latest_bio.hrv_ms if latest_bio else None,
+        "hrv_baseline": hrv_base,
         "steps_latest": latest_bio.steps if latest_bio else None,
         "steps_avg_7d": steps_avg_7d,
         "acute_load": acute,

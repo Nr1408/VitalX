@@ -22,7 +22,7 @@ The core issue is **missing UI components**, not broken sync. The mobile app nee
 The sync implementation in `c:\VitalX\apps\mobile\src\services\healthConnect.ts` is comprehensive and functional:
 
 - **Data Reading**: Successfully reads 11 record types from Health Connect (Steps, Sleep, HR, RHR, HRV, Weight, Body Fat, Nutrition, Exercise, Distance, Calories)
-- **Source Detection**: Correctly identifies Gadgetbridge, MyFitnessPal, Hevy, Strava, OpenScale from Health Connect metadata
+- **Source Detection**: Correctly identifies Gadgetbridge, MyFitnessPal, Hevy, and OpenScale from Health Connect metadata; cardio sessions are categorized generically
 - **Data Aggregation**: Properly aggregates daily biometrics, groups nutrition by meal, extracts Hevy workout links
 - **API Push**: `pushMobileSync()` in `vitalxApi.ts` successfully posts data to `/api/v1/sync/mobile`
 
@@ -38,7 +38,7 @@ The background sync system in `backgroundSync.ts` is properly configured:
 **Why User Sees "No Data":**
 
 The mobile app **only displays Overview tab data** (recovery ring + 6 KPI cards). The synced data exists in the backend, but the mobile app has:
-- ❌ No Training view to show Hevy workouts and Strava cardio
+- ❌ No Training view to show Hevy workouts and cardio
 - ❌ No Biometrics view to display Gadgetbridge sleep/HR/steps charts
 - ❌ No Nutrition view to show MyFitnessPal meals and macros
 - ❌ No charts or visualizations beyond the recovery ring SVG
@@ -95,7 +95,7 @@ Victory Native provides:
 apps/mobile/src/
 ├── screens/           (existing, currently empty - add 6 view screens here)
 │   ├── OverviewScreen.tsx      ← Extract from App.tsx tab='recovery'
-│   ├── TrainingScreen.tsx      ← NEW: Hevy workouts + Strava cardio
+│   ├── TrainingScreen.tsx      ← NEW: Hevy workouts + cardio
 │   ├── BiometricsScreen.tsx    ← NEW: Gadgetbridge sleep/HR/steps
 │   ├── NutritionScreen.tsx     ← NEW: MyFitnessPal meals + macros
 │   ├── CoachScreen.tsx         ← NEW: AI chat interface
@@ -122,7 +122,7 @@ apps/mobile/src/
 
 **New:** 6 tabs matching web dashboard:
 1. **Overview** (Recovery) - Recovery ring, AI brief, KPI cards, 14d chart, recent feed
-2. **Training** - Hevy workouts table + charts, Strava cardio activities
+2. **Training** - Hevy workouts table + charts, cardio activities
 3. **Biometrics** - Gadgetbridge sleep stages, RHR/HRV line, steps bar, weight trend
 4. **Nutrition** - MyFitnessPal meals table, 14d calories/protein chart, macro split
 5. **Coach** - AI chat interface with suggestions
@@ -251,9 +251,9 @@ All endpoints follow the pattern already established in `c:\VitalX\apps\web\src\
 
 ### Phase 4: Training Screen
 
-- [ ] 12. Create TrainingScreen with Hevy/Strava tab switcher  
+- [ ] 12. Create TrainingScreen with strength/cardio tab switcher
       **Files:** `apps/mobile/src/screens/TrainingScreen.tsx`  
-      **Implementation:** Accept `workouts`, `workoutSummary`, `cardio`, `cardioSummary` props. Top has 2-button toggle (Hevy Strength | Strava Cardio). State manages active tab. Render different content based on tab.  
+      **Implementation:** Accept `workouts`, `workoutSummary`, `cardio`, `cardioSummary` props. Top has 2-button toggle (Hevy Strength | Cardio). State manages active tab. Render different content based on tab.
       **Verify:** Tab switcher toggles between two empty views, buttons styled correctly
 
 - [ ] 13. Add workout summary charts and PR cards to Training/Hevy tab  
@@ -266,7 +266,7 @@ All endpoints follow the pattern already established in `c:\VitalX\apps\web\src\
       **Changes:** Map `workouts` array to accordion cards. Card shows title, date, duration, sets, volume, avg RPE. Touchable expands to show sets table (exercise, muscle, set#, weight, reps, RPE, PR badge). Use FlatList for performance. Only one workout expanded at a time (state tracks expandedId).  
       **Verify:** 10 workout cards render, tapping expands sets table, tapping another collapses first, table scrolls horizontally if wide
 
-- [ ] 15. Add cardio summary stats and activity log to Training/Strava tab  
+- [ ] 15. Add cardio summary stats and activity log to Training/Cardio tab
       **Files:** `apps/mobile/src/screens/TrainingScreen.tsx`  
       **Changes:** Show 3 KPI cards (total distance km, total minutes, total elevation). Use `<BarChart>` for `cardioSummary.trend` (x=date, y=distance_km, color=cyan). Display `cardio` array as table (name, type, date, distance, time, avg HR, pace). Use FlatList with header row.  
       **Verify:** 3 cardio KPIs render, trend bar chart renders, activity table scrolls with 20+ rows
@@ -321,12 +321,12 @@ All endpoints follow the pattern already established in `c:\VitalX\apps\web\src\
 
 - [ ] 24. Create ConnectionsScreen combining sync controls and settings  
       **Files:** `apps/mobile/src/screens/ConnectionsScreen.tsx`  
-      **Implementation:** Merge existing Sync tab and Settings tab from App.tsx. Top section: Auto Sync toggle + status + "Sync Health Connect Now" button. Middle section: 5 CSV import buttons (Hevy, Strava, Weight, Gadgetbridge, MyFitnessPal) using `DocumentPicker` + `uploadExportFile()`. Bottom section: API URL + Sync Token inputs + "Save & Test Connection" button. Add Quick Weight Log form from current sync tab.  
+      **Implementation:** Merge existing Sync tab and Settings tab from App.tsx. Top section: Auto Sync toggle + status + "Sync Health Connect Now" button. Middle section: CSV import buttons (Hevy, Weight, Gadgetbridge, MyFitnessPal) using `DocumentPicker` + `uploadExportFile()`. Bottom section: API URL + Sync Token inputs + "Save & Test Connection" button. Add Quick Weight Log form from current sync tab.
       **Verify:** All sync controls work, CSV imports trigger file picker, settings save successfully, Health Connect sync button works
 
 - [ ] 25. Add Health Connect setup instructions and status to ConnectionsScreen  
       **Files:** `apps/mobile/src/screens/ConnectionsScreen.tsx`  
-      **Changes:** Add tip card explaining Health Connect setup: "Enable data sharing in Health Connect for Gadgetbridge, MyFitnessPal, Hevy, Strava, OpenScale". Display `hcStatus` text from `checkHealthConnectAvailability()`. Show last sync timestamp and summary from `getBackgroundSyncState()`.  
+      **Changes:** Add tip card explaining Health Connect setup: "Enable data sharing in Health Connect for Gadgetbridge, MyFitnessPal, Hevy, OpenScale, and your cardio app". Display `hcStatus` text from `checkHealthConnectAvailability()`. Show last sync timestamp and summary from `getBackgroundSyncState()`.
       **Verify:** Setup instructions render, Health Connect status shows "ready" or error message, last sync timestamp updates after manual sync
 
 ### Phase 9: App.tsx Navigation & State Management
@@ -487,7 +487,7 @@ Expected: 12 read permissions granted (Steps, Sleep, Heart Rate, etc.)
 | `apps/mobile/src/components/BarChart.tsx` | Victory bar chart wrapper | 110 |
 | `apps/mobile/src/components/ComposedChart.tsx` | Victory multi-series chart wrapper | 150 |
 | `apps/mobile/src/screens/OverviewScreen.tsx` | Overview view with recovery + AI brief | 420 |
-| `apps/mobile/src/screens/TrainingScreen.tsx` | Training view with Hevy/Strava tabs | 650 |
+| `apps/mobile/src/screens/TrainingScreen.tsx` | Training view with strength/cardio tabs | 650 |
 | `apps/mobile/src/screens/BiometricsScreen.tsx` | Biometrics view with sleep/HR charts | 480 |
 | `apps/mobile/src/screens/NutritionScreen.tsx` | Nutrition view with meals + macros | 520 |
 | `apps/mobile/src/screens/CoachScreen.tsx` | AI Coach chat interface | 380 |
@@ -528,7 +528,7 @@ npx expo run:android --variant release  # Builds APK
 - Navigate to Sync tab, tap "Sync Health Connect Now", grant all permissions
 - Verify success message: "Synced 7 days: 15 biometrics, 3 workouts, 8 cardio, 12 weights, 21 nutrition"
 - Navigate to Overview tab: recovery ring shows score, AI brief displays summary, 6 KPI cards show latest metrics, 14d chart renders with bars + line
-- Navigate to Training tab: Hevy/Strava toggle works, volume trend chart renders, workout log expands on tap
+- Navigate to Training tab: strength/cardio toggle works, volume trend chart renders, workout log expands on tap
 - Navigate to Biometrics tab: sleep stages stacked chart renders, RHR line chart renders, weight scatter + moving average renders
 - Navigate to Nutrition tab: 4 KPI cards render, 14d chart with bars + line renders, meals table scrolls
 - Navigate to Coach tab: AI brief displays, type question, receive response, suggestions work
@@ -608,7 +608,7 @@ The mobile app Health Connect sync is **fully functional** - the issue is **miss
 ✅ All 6 views display comprehensive data with Victory Native charts  
 ✅ Pull-to-refresh + auto-refresh keep data current  
 ✅ Mobile app achieves feature parity with desktop dashboard  
-✅ User sees live synced data from Gadgetbridge, MyFitnessPal, Hevy, Strava, OpenScale
+✅ User sees live synced data from Gadgetbridge, MyFitnessPal, Hevy, OpenScale, and cardio activity apps
 
 **Estimated Implementation Time:** 16-20 hours for experienced React Native developer
 

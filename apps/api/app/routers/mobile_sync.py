@@ -10,10 +10,10 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
+from app.connectors.cardio import upsert_cardio_activity
 from app.connectors.hevy_shared import import_pending_hevy_links, ingest_hevy_sessions
 from app.connectors.huawei_health import upsert_daily_biometrics
 from app.connectors.myfitnesspal import upsert_nutrition_entry
-from app.connectors.strava import _upsert_activity
 from app.connectors.weight_tracker import _upsert_weight
 from app.database import get_db
 from app.models import ConnectorConfig, SyncLog
@@ -57,7 +57,7 @@ def mobile_pairing_info(db: Session = Depends(get_db)):
         "instructions": [
             "1. Gadgetbridge → Google Health Connect: already writes sleep, steps, heart rate & watch workouts automatically.",
             "2. MyFitnessPal → Google Health Connect: already connected — VitalX Mobile reads daily calories & macros automatically.",
-            "3. Hevy and Strava sessions are read when their apps write them to Health Connect. Hevy links can supply set details.",
+            "3. Hevy and cardio sessions are read when their apps write them to Health Connect. Hevy links can supply set details.",
             "4. Open VitalX Mobile, enter the API URL and sync token, then grant Health Connect access in Sync.",
         ],
     }
@@ -153,7 +153,7 @@ async def receive_mobile_sync(
         started = c.started_at if c.started_at.tzinfo else c.started_at.replace(tzinfo=timezone.utc)
         ext_id = c.external_id or f"hc-cardio:{started.isoformat()}:{c.activity_type.lower()}"
         pace = round(c.duration_minutes / c.distance_km, 2) if c.distance_km > 0.2 else None
-        is_new = _upsert_activity(
+        is_new = upsert_cardio_activity(
             db,
             external_id=ext_id,
             data={
@@ -201,7 +201,7 @@ async def receive_mobile_sync(
     now_utc = datetime.now(timezone.utc)
     source_keys = {
         "gadgetbridge": "huawei_health", "openscale": "simple_weight_tracker",
-        "myfitnesspal": "myfitnesspal", "strava": "strava", "hevy": "hevy",
+        "myfitnesspal": "myfitnesspal", "hevy": "hevy",
     }
     observed = set(payload.origins)
     observed.update(w.source for w in payload.weights)

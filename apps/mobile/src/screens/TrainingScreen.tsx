@@ -16,7 +16,7 @@ interface TrainingScreenProps {
 }
 
 export function TrainingScreen({ workouts, workoutSummary, cardio, cardioSummary, refreshing, onRefresh }: TrainingScreenProps) {
-  const [activeTab, setActiveTab] = useState<'hevy' | 'strava'>('hevy');
+  const [activeTab, setActiveTab] = useState<'hevy' | 'cardio'>('hevy');
   const [expandedWorkout, setExpandedWorkout] = useState<number | null>(null);
 
   return (
@@ -33,10 +33,10 @@ export function TrainingScreen({ workouts, workoutSummary, cardio, cardioSummary
           <Text style={[styles.tabText, activeTab === 'hevy' && styles.tabTextActive]}>Hevy Strength</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.tab, activeTab === 'strava' && styles.tabActive]}
-          onPress={() => setActiveTab('strava')}
+          style={[styles.tab, activeTab === 'cardio' && styles.tabActive]}
+          onPress={() => setActiveTab('cardio')}
         >
-          <Text style={[styles.tabText, activeTab === 'strava' && styles.tabTextActive]}>Strava Cardio</Text>
+          <Text style={[styles.tabText, activeTab === 'cardio' && styles.tabTextActive]}>Cardio</Text>
         </TouchableOpacity>
       </View>
 
@@ -150,7 +150,7 @@ export function TrainingScreen({ workouts, workoutSummary, cardio, cardioSummary
         </>
       )}
 
-      {activeTab === 'strava' && (
+      {activeTab === 'cardio' && (
         <>
           {/* Cardio KPIs */}
           {cardioSummary && (
@@ -235,7 +235,7 @@ export function TrainingScreen({ workouts, workoutSummary, cardio, cardioSummary
             </View>
           ) : (
             <View style={styles.card}>
-              <Text style={styles.bodyText}>No cardio activities yet. Import Strava CSV in Connections.</Text>
+              <Text style={styles.bodyText}>No cardio activities yet. Sync exercise sessions through Health Connect.</Text>
             </View>
           )}
         </>

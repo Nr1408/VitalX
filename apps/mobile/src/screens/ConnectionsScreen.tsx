@@ -62,14 +62,24 @@ export function ConnectionsScreen({ settings, onSettingsChange, onRefresh }: Con
 
   const handleHealthConnectSync = async () => {
     setBusy(true);
-    setMessage('Syncing Health Connect...');
+    setMessage('Requesting Health Connect permissions...');
     try {
+      // Check availability first
+      const hc = await checkHealthConnectAvailability();
+      if (!hc.available) {
+        setMessage(`Health Connect unavailable: ${hc.reason}`);
+        setBusy(false);
+        return;
+      }
+
+      setMessage('Syncing Health Connect...');
       const summary = await runAllSourcesSync('manual', true);
       setLastSync(summary);
       setMessage(summary);
       onRefresh();
     } catch (err: any) {
       setMessage(`Sync failed: ${err.message}`);
+      console.error('Health Connect sync error:', err);
     } finally {
       setBusy(false);
     }
@@ -92,7 +102,6 @@ export function ConnectionsScreen({ settings, onSettingsChange, onRefresh }: Con
       | '/api/v1/connectors/huawei/import'
       | '/api/v1/connectors/myfitnesspal/import'
       | '/api/v1/connectors/hevy/import'
-      | '/api/v1/connectors/strava/import'
   ) => {
     try {
       const res = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
@@ -174,7 +183,7 @@ export function ConnectionsScreen({ settings, onSettingsChange, onRefresh }: Con
         <Text style={styles.bodyText}>
           Enable data sharing in Health Connect for{' '}
           <Text style={{ color: colors.text, fontWeight: '700' }}>Gadgetbridge</Text>,{' '}
-          <Text style={{ color: colors.text, fontWeight: '700' }}>MyFitnessPal</Text>, Hevy, Strava, and OpenScale.
+          <Text style={{ color: colors.text, fontWeight: '700' }}>MyFitnessPal</Text>, Hevy, and OpenScale. Cardio sessions are synced as exercise data.
         </Text>
       </View>
 
@@ -185,10 +194,6 @@ export function ConnectionsScreen({ settings, onSettingsChange, onRefresh }: Con
         <TouchableOpacity onPress={() => handlePickFile('/api/v1/connectors/hevy/import')} style={styles.secondaryBtn}>
           <Ionicons name="barbell-outline" size={18} color={colors.violet} />
           <Text style={styles.secondaryBtnText}>Import Hevy Workouts CSV</Text>
-        </TouchableOpacity>
-        <TouchableOpacity onPress={() => handlePickFile('/api/v1/connectors/strava/import')} style={[styles.secondaryBtn, { marginTop: 10 }]}>
-          <Ionicons name="bicycle-outline" size={18} color={colors.cyan} />
-          <Text style={styles.secondaryBtnText}>Import Strava Activities CSV</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => handlePickFile('/api/v1/connectors/weight/import')} style={[styles.secondaryBtn, { marginTop: 10 }]}>
           <Ionicons name="scale-outline" size={18} color={colors.pulse} />

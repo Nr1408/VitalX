@@ -11,6 +11,9 @@ import {
   YAxis,
 } from 'recharts';
 import { Activity, ChevronDown, ChevronUp, Dumbbell, Trophy } from 'lucide-react';
+import { createChartTooltipFormatter } from '../components/ChartTooltip';
+import { ChartPeriodToggle } from '../components/ChartPeriodToggle';
+import { average, groupByPeriod, type ChartPeriod } from '../chartPeriods';
 import type { CardioActivity, CardioSummary, Workout, WorkoutSummary } from '../types';
 
 interface Props {
@@ -22,14 +25,34 @@ interface Props {
 
 export const TrainingView: React.FC<Props> = ({ workouts, workoutSummary, cardio, cardioSummary }) => {
   const [tab, setTab] = useState<'strength' | 'cardio'>('strength');
+  const [period, setPeriod] = useState<ChartPeriod>('daily');
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const bucketsToShow = period === 'daily' ? 30 : 12;
+  const volumeTrend = groupByPeriod(workoutSummary?.volume_trend ?? [], period, (item) => item.date)
+    .slice(-bucketsToShow)
+    .map(({ key, label, items }) => ({
+      key,
+      label,
+      volume_kg: items.reduce((total, item) => total + item.volume_kg, 0),
+      duration_min: items.reduce((total, item) => total + item.duration_min, 0),
+      avg_rpe: average(items.map((item) => item.avg_rpe)),
+    }));
+  const cardioTrend = groupByPeriod(cardioSummary?.trend ?? [], period, (item) => item.date)
+    .slice(-bucketsToShow)
+    .map(({ key, label, items }) => ({
+      key,
+      label,
+      distance_km: items.reduce((total, item) => total + item.distance_km, 0),
+      duration_min: items.reduce((total, item) => total + item.duration_min, 0),
+      avg_hr: average(items.map((item) => item.avg_hr)),
+    }));
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-white">Training & Endurance</h2>
-          <p className="text-xs text-slate-400">Strength logs from Hevy + cardio performance from Strava</p>
+          <p className="text-xs text-slate-400">Strength logs from Hevy and cardio activity from Health Connect</p>
         </div>
         <div className="inline-flex rounded-xl border border-borderSubtle bg-surface p-1">
           <button
@@ -46,7 +69,7 @@ export const TrainingView: React.FC<Props> = ({ workouts, workoutSummary, cardio
               tab === 'cardio' ? 'bg-cyanGlow/20 text-cyanGlow' : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Activity className="h-3.5 w-3.5" /> Strava Cardio
+            <Activity className="h-3.5 w-3.5" /> Cardio
           </button>
         </div>
       </div>
@@ -55,45 +78,45 @@ export const TrainingView: React.FC<Props> = ({ workouts, workoutSummary, cardio
         <>
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
             <div className="vx-card p-6 xl:col-span-7">
-              <h3 className="mb-1 text-sm font-bold text-white">Session Volume Progression (kg)</h3>
-              <p className="mb-4 text-xs text-slate-400">
-                Total logged: {workoutSummary?.total_workouts ?? 0} workouts •{' '}
-                {(workoutSummary?.total_volume_kg ?? 0).toLocaleString()} kg
-              </p>
-              <div className="h-64">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-white">Training volume</h3>
+                  <p className="mt-1 text-xs text-slate-400">
+                    {workoutSummary?.total_workouts ?? 0} sessions · {(workoutSummary?.total_volume_kg ?? 0).toLocaleString()} kg total
+                  </p>
+                </div>
+                <ChartPeriodToggle value={period} onChange={setPeriod} />
+              </div>
+              <div className="h-60 min-w-0 sm:h-64">
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={workoutSummary?.volume_trend ?? []}>
+                  <AreaChart data={volumeTrend}>
                     <defs>
                       <linearGradient id="volGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#a78bfa" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#a78bfa" stopOpacity={0} />
+                        <stop offset="5%" stopColor="var(--vx-chart-violet)" stopOpacity={0.35} />
+                        <stop offset="95%" stopColor="var(--vx-chart-violet)" stopOpacity={0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1b263b" vertical={false} />
-                    <XAxis dataKey="date" tickFormatter={(v) => String(v).slice(5)} stroke="#64748b" fontSize={11} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--vx-chart-grid)" vertical={false} />
+                    <XAxis dataKey="label" stroke="#64748b" fontSize={10} interval={period === 'daily' ? 5 : 0} />
                     <YAxis stroke="#64748b" fontSize={11} />
-                    <Tooltip
-                      contentStyle={{ backgroundColor: '#0d1320', border: '1px solid #1f2b42', borderRadius: '12px', fontSize: '12px' }}
-                    />
-                    <Area type="monotone" dataKey="volume_kg" stroke="#a78bfa" strokeWidth={2.5} fill="url(#volGrad)" name="Volume (kg)" />
+                    <Tooltip formatter={createChartTooltipFormatter({ volume_kg: 'kg', duration_min: 'min', avg_rpe: 'RPE' })} />
+                    <Area type="monotone" dataKey="volume_kg" stroke="var(--vx-chart-violet)" strokeWidth={2.5} fill="url(#volGrad)" name="Volume (kg)" />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
             <div className="vx-card p-6 xl:col-span-5">
-              <h3 className="mb-1 text-sm font-bold text-white">Volume by Muscle Group</h3>
+              <h3 className="mb-1 text-sm font-bold text-white">Volume by muscle group</h3>
               <p className="mb-4 text-xs text-slate-400">Working set tonnage distribution</p>
-              <div className="h-64">
+              <div className="h-60 min-w-0 sm:h-64">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={workoutSummary?.muscle_breakdown ?? []} layout="vertical" margin={{ left: 16 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1b263b" horizontal={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--vx-chart-grid)" horizontal={false} />
                     <XAxis type="number" stroke="#64748b" fontSize={11} />
                     <YAxis type="category" dataKey="muscle" stroke="#94a3b8" fontSize={11} width={76} />
-                    <Tooltip
-                      contentStyle={{ backgroundColor: '#0d1320', border: '1px solid #1f2b42', borderRadius: '12px', fontSize: '12px' }}
-                    />
-                    <Bar dataKey="volume_kg" fill="#a78bfa" radius={[0, 6, 6, 0]} name="Volume (kg)" />
+                    <Tooltip formatter={createChartTooltipFormatter({ volume_kg: 'kg' })} />
+                    <Bar dataKey="volume_kg" fill="var(--vx-chart-violet)" radius={[0, 6, 6, 0]} name="Volume (kg)" />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -215,25 +238,28 @@ export const TrainingView: React.FC<Props> = ({ workouts, workoutSummary, cardio
           </div>
 
           <div className="vx-card p-6">
-            <h3 className="mb-1 text-sm font-bold text-white">Distance & Average Heart Rate Trend</h3>
-            <p className="mb-4 text-xs text-slate-400">Strava activity progression</p>
-            <div className="h-72">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">Distance & average heart rate</h3>
+                <p className="mt-1 text-xs text-slate-400">Cardio totals by {period === 'daily' ? 'day' : period === 'weekly' ? 'week' : 'month'}</p>
+              </div>
+              <ChartPeriodToggle value={period} onChange={setPeriod} />
+            </div>
+            <div className="h-64 min-w-0 sm:h-72">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={cardioSummary?.trend ?? []}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1b263b" vertical={false} />
-                  <XAxis dataKey="date" tickFormatter={(v) => String(v).slice(5)} stroke="#64748b" fontSize={11} />
+                <BarChart data={cardioTrend}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--vx-chart-grid)" vertical={false} />
+                  <XAxis dataKey="label" stroke="#64748b" fontSize={10} interval={period === 'daily' ? 5 : 0} />
                   <YAxis stroke="#64748b" fontSize={11} />
-                  <Tooltip
-                    contentStyle={{ backgroundColor: '#0d1320', border: '1px solid #1f2b42', borderRadius: '12px', fontSize: '12px' }}
-                  />
-                  <Bar dataKey="distance_km" fill="#38bdf8" radius={[6, 6, 0, 0]} name="Distance (km)" />
+                  <Tooltip formatter={createChartTooltipFormatter({ distance_km: 'km', duration_min: 'min', avg_hr: 'bpm' })} />
+                  <Bar dataKey="distance_km" fill="var(--vx-chart-cyan)" radius={[6, 6, 0, 0]} name="Distance (km)" />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </div>
 
           <div className="vx-card p-6">
-            <h3 className="mb-4 text-sm font-bold text-white">Strava Activity Log</h3>
+            <h3 className="mb-4 text-sm font-bold text-white">Cardio Activity Log</h3>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-borderSubtle text-slate-500">

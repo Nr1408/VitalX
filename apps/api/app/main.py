@@ -36,7 +36,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="VitalX API",
-    description="Unified fitness analytics & AI recovery backend integrating Hevy, Strava, Simple Weight Tracker, and Huawei Health.",
+    description="Unified fitness analytics & AI recovery backend integrating Hevy, cardio, Simple Weight Tracker, and Huawei Health.",
     version="1.0.0",
     lifespan=lifespan,
 )

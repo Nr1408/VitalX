@@ -7,7 +7,7 @@ VitalX combines training, nutrition, weight and wearable data in a dashboard and
 | Source | Health Connect data used |
 | --- | --- |
 | Hevy | Workout sessions and the shared workout link when present |
-| Strava | Exercise sessions and associated distance, heart rate and calories when written |
+| Cardio | Exercise sessions and associated distance, heart rate and calories written to Health Connect |
 | Gadgetbridge | Sleep, steps, heart rate, resting heart rate, HRV and activity data when written |
 | MyFitnessPal | Calories and macros from nutrition records |
 | OpenScale | Weight and body fat records |

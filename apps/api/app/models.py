@@ -67,7 +67,7 @@ class CardioActivity(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     external_id: Mapped[str | None] = mapped_column(String(128), unique=True, index=True, nullable=True)
-    source: Mapped[str] = mapped_column(String(32), default="strava", index=True)
+    source: Mapped[str] = mapped_column(String(32), default="cardio", index=True)
     name: Mapped[str] = mapped_column(String(180))
     activity_type: Mapped[str] = mapped_column(String(64), default="Run", index=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

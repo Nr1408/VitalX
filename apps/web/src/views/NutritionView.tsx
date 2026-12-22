@@ -11,6 +11,9 @@ import {
   YAxis,
 } from 'recharts';
 import { Droplets, Flame, Plus, UtensilsCrossed } from 'lucide-react';
+import { createChartTooltipFormatter } from '../components/ChartTooltip';
+import { ChartPeriodToggle } from '../components/ChartPeriodToggle';
+import { average, groupByPeriod, type ChartPeriod } from '../chartPeriods';
 import { api } from '../api';
 import type { NutritionEntry, NutritionSummary } from '../types';
 
@@ -22,6 +25,7 @@ interface Props {
 }
 
 export const NutritionView: React.FC<Props> = ({ entries, summary, latestWeightKg, onRefresh }) => {
+  const [period, setPeriod] = useState<ChartPeriod>('daily');
   const [mealName, setMealName] = useState('Lunch');
   const [calories, setCalories] = useState('');
   const [protein, setProtein] = useState('');
@@ -41,10 +45,13 @@ export const NutritionView: React.FC<Props> = ({ entries, summary, latestWeightK
   const cPct = avg ? Math.round(((avg.carbs_g * 4) / macroTotalKcal) * 100) : 0;
   const fPct = avg ? Math.max(0, 100 - pPct - cPct) : 0;
 
-  const chartData = (summary?.daily_trend ?? []).slice(-14).map((d) => ({
-    ...d,
-    label: d.day.slice(5),
-  }));
+  const chartData = groupByPeriod(summary?.daily_trend ?? [], period, (item) => item.day)
+    .slice(period === 'daily' ? -30 : -12)
+    .map(({ label, items }) => ({
+      label,
+      calories: average(items.map((item) => item.calories)),
+      protein_g: average(items.map((item) => item.protein_g)),
+    }));
 
   const handleLogMeal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,11 +83,14 @@ export const NutritionView: React.FC<Props> = ({ entries, summary, latestWeightK
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-white">Nutrition & Macros (MyFitnessPal)</h2>
-        <p className="text-xs text-slate-400">
-          Daily food intake, calories, macros, and hydration feeding directly into your AI recovery engine
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-white">Nutrition & Macros</h2>
+          <p className="mt-1 text-xs text-slate-400">
+            MyFitnessPal intake and hydration · charted by {period === 'daily' ? 'day' : period === 'weekly' ? 'week' : 'month'}
+          </p>
+        </div>
+        <ChartPeriodToggle value={period} onChange={setPeriod} />
       </div>
 
       {/* KPI Cards */}
@@ -129,21 +139,21 @@ export const NutritionView: React.FC<Props> = ({ entries, summary, latestWeightK
       {/* Chart + Quick Meal Logger */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         <div className="vx-card p-6 xl:col-span-8">
-          <h3 className="mb-1 text-sm font-bold text-white">Calories & Protein Trend (14d)</h3>
-          <p className="mb-4 text-xs text-slate-400">Compare energy intake against your calorie target and training load</p>
-          <div className="h-72">
+          <h3 className="mb-1 text-sm font-bold text-white">Calories & protein trend</h3>
+          <p className="mb-4 text-xs text-slate-400">
+            Average daily intake · {period === 'daily' ? 'last 30 days' : `last 12 ${period === 'weekly' ? 'weeks' : 'months'}`}
+          </p>
+          <div className="h-64 min-w-0 sm:h-72">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1b263b" vertical={false} />
-                <XAxis dataKey="label" stroke="#64748b" fontSize={11} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--vx-chart-grid)" vertical={false} />
+                <XAxis dataKey="label" stroke="#64748b" fontSize={10} interval={period === 'daily' ? 5 : 0} />
                 <YAxis yAxisId="left" stroke="#64748b" fontSize={11} />
                 <YAxis yAxisId="right" orientation="right" stroke="#64748b" fontSize={11} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#0d1320', border: '1px solid #1f2b42', borderRadius: '12px', fontSize: '12px' }}
-                />
-                <ReferenceLine yAxisId="left" y={calTarget} stroke="#f59e0b" strokeDasharray="4 4" />
-                <Bar yAxisId="left" dataKey="calories" fill="#38bdf8" opacity={0.75} radius={[4, 4, 0, 0]} name="Calories (kcal)" />
-                <Line yAxisId="right" type="monotone" dataKey="protein_g" stroke="#22e58b" strokeWidth={2.5} dot={{ r: 2.5 }} name="Protein (g)" />
+                <Tooltip formatter={createChartTooltipFormatter({ calories: 'kcal', protein_g: 'g' })} />
+                <ReferenceLine yAxisId="left" y={calTarget} stroke="var(--vx-chart-amber)" strokeDasharray="4 4" />
+                <Bar yAxisId="left" dataKey="calories" fill="var(--vx-chart-cyan)" opacity={0.75} radius={[4, 4, 0, 0]} name="Calories (kcal)" />
+                <Line yAxisId="right" type="monotone" dataKey="protein_g" stroke="var(--vx-chart-green)" strokeWidth={2.5} dot={{ r: 2.5 }} name="Protein (g)" />
               </ComposedChart>
             </ResponsiveContainer>
           </div>
@@ -161,7 +171,7 @@ export const NutritionView: React.FC<Props> = ({ entries, summary, latestWeightK
               <option>Post-Workout</option>
             </select>
             <input type="number" required placeholder="Calories (kcal)" value={calories} onChange={(e) => setCalories(e.target.value)} className="vx-input" />
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <input type="number" step="0.1" placeholder="Prot (g)" value={protein} onChange={(e) => setProtein(e.target.value)} className="vx-input" />
               <input type="number" step="0.1" placeholder="Carbs (g)" value={carbs} onChange={(e) => setCarbs(e.target.value)} className="vx-input" />
               <input type="number" step="0.1" placeholder="Fat (g)" value={fat} onChange={(e) => setFat(e.target.value)} className="vx-input" />

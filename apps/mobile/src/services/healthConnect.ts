@@ -68,7 +68,7 @@ function sourceName(record: any): string {
   if (app === 'com.hevy') return 'hevy';
   if (app.includes('openscale')) return 'openscale';
   if (app.includes('myfitnesspal')) return 'myfitnesspal';
-  if (app.includes('strava')) return 'strava';
+  if (app.includes('strava')) return 'cardio';
   if (app.includes('gadgetbridge')) return 'gadgetbridge';
   return app.slice(0, 48) || 'health_connect';
 }
@@ -81,14 +81,33 @@ export function extractHevyLink(notes?: string): string | undefined {
 export async function readRecentHealthConnectData(days = 7, requestPermissions = false): Promise<HealthConnectSnapshot> {
   const hc = await loadHealthConnect();
   if (!hc || !(await hc.initialize())) throw new Error('Health Connect is unavailable on this device.');
+
   if (requestPermissions) {
-    await hc.requestPermission(READ_TYPES.map(recordType => ({ accessType: 'read' as const, recordType })));
+    console.log('[HealthConnect] Requesting permissions for', READ_TYPES.length, 'data types');
+    try {
+      await hc.requestPermission(READ_TYPES.map(recordType => ({ accessType: 'read' as const, recordType })));
+      console.log('[HealthConnect] Permission request completed');
+    } catch (err: any) {
+      console.error('[HealthConnect] Permission request failed:', err);
+      throw new Error(`Permission request failed: ${err?.message || 'Unknown error'}. Please grant permissions manually in Health Connect app.`);
+    }
     // This permission is optional and is available only on supported Android versions.
-    try { await hc.requestPermission([{ accessType: 'read', recordType: 'BackgroundAccessPermission' }]); } catch {}
+    try {
+      await hc.requestPermission([{ accessType: 'read', recordType: 'BackgroundAccessPermission' }]);
+      console.log('[HealthConnect] Background permission requested');
+    } catch (err) {
+      console.log('[HealthConnect] Background permission not available (expected on some Android versions)');
+    }
   }
+
   const granted = await hc.getGrantedPermissions();
+  console.log('[HealthConnect] Granted permissions:', granted.length);
   const allowed = new Set(granted.filter(p => p.accessType === 'read').map(p => p.recordType));
-  if (!READ_TYPES.some(t => allowed.has(t))) throw new Error('Open Sync and grant Health Connect read permissions first.');
+
+  if (!READ_TYPES.some(t => allowed.has(t))) {
+    console.error('[HealthConnect] No permissions granted. Allowed set:', Array.from(allowed));
+    throw new Error('No Health Connect permissions granted. Please:\n1. Open Health Connect app\n2. Go to App permissions\n3. Find VitalX Mobile\n4. Enable all data types');
+  }
   const end = new Date();
   const timeRangeFilter = {
     operator: 'between' as const,
@@ -191,7 +210,7 @@ export async function readRecentHealthConnectData(days = 7, requestPermissions =
       });
       continue;
     }
-    if (source === 'strava' && [70, 81].includes(ex.exerciseType) &&
+    if (origin(ex).includes('strava') && [70, 81].includes(ex.exerciseType) &&
       hevySessions.some(h => Math.abs(Date.parse(h.started_at) - Date.parse(ex.startTime)) < 600000)) continue;
     const activity = typeMap[ex.exerciseType] || 'Workout';
     const samples = hr.filter(r => overlap(ex, r)).flatMap(r => r.samples || [])
@@ -209,6 +228,8 @@ export async function readRecentHealthConnectData(days = 7, requestPermissions =
   }
   const origins = [...new Set([steps, sleep, rhr, hr, hrv, weights, fat, nutrition, exercise, distance, active, total]
     .flat().map(sourceName))];
-  return { biometrics, weights: weightItems, nutrition: Object.values(mealMap), cardio,
-    hevy_sessions: hevySessions, origins, warnings };
+  return {
+    biometrics, weights: weightItems, nutrition: Object.values(mealMap), cardio,
+    hevy_sessions: hevySessions, origins, warnings
+  };
 }

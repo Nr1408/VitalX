@@ -13,6 +13,9 @@ import {
   YAxis,
 } from 'recharts';
 import { Footprints, HeartPulse, Moon, Plus, Scale } from 'lucide-react';
+import { createChartTooltipFormatter } from '../components/ChartTooltip';
+import { ChartPeriodToggle } from '../components/ChartPeriodToggle';
+import { average, groupByPeriod, type ChartPeriod } from '../chartPeriods';
 import { api } from '../api';
 import type { BodyMetric, DailyBiometric } from '../types';
 
@@ -23,26 +26,34 @@ interface Props {
 }
 
 export const BiometricsView: React.FC<Props> = ({ biometrics, bodyMetrics, onRefresh }) => {
+  const [period, setPeriod] = useState<ChartPeriod>('daily');
   const [weightInput, setWeightInput] = useState('');
   const [fatInput, setFatInput] = useState('');
   const [notesInput, setNotesInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  const recentBio = biometrics.slice(-21).map((b) => ({
-    ...b,
-    label: b.day.slice(5),
-    deep_h: b.deep_sleep_min ? Number((b.deep_sleep_min / 60).toFixed(2)) : 0,
-    rem_h: b.rem_sleep_min ? Number((b.rem_sleep_min / 60).toFixed(2)) : 0,
-    light_h: b.light_sleep_min ? Number((b.light_sleep_min / 60).toFixed(2)) : 0,
-  }));
+  const bucketsToShow = period === 'daily' ? 30 : 12;
+  const recentBio = groupByPeriod(biometrics, period, (item) => item.day)
+    .slice(-bucketsToShow)
+    .map(({ label, items }) => ({
+      label,
+      deep_h: average(items.map((item) => item.deep_sleep_min == null ? null : item.deep_sleep_min / 60)),
+      rem_h: average(items.map((item) => item.rem_sleep_min == null ? null : item.rem_sleep_min / 60)),
+      light_h: average(items.map((item) => item.light_sleep_min == null ? null : item.light_sleep_min / 60)),
+      resting_hr: average(items.map((item) => item.resting_hr)),
+      hrv_ms: average(items.map((item) => item.hrv_ms)),
+      steps: average(items.map((item) => item.steps)),
+    }));
 
-  const weightChart = bodyMetrics.slice(-30).map((m) => ({
-    date: m.measured_at.slice(5, 10),
-    weight_kg: m.weight_kg,
-    moving_avg_7d: m.moving_avg_7d,
-    body_fat_pct: m.body_fat_pct,
-  }));
+  const weightChart = groupByPeriod(bodyMetrics, period, (item) => item.measured_at)
+    .slice(-bucketsToShow)
+    .map(({ label, items }) => ({
+      date: label,
+      weight_kg: average(items.map((item) => item.weight_kg)),
+      moving_avg_7d: average(items.map((item) => item.moving_avg_7d)),
+      body_fat_pct: average(items.map((item) => item.body_fat_pct)),
+    }));
 
   const handleLogWeight = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,29 +81,32 @@ export const BiometricsView: React.FC<Props> = ({ biometrics, bodyMetrics, onRef
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-white">Biometrics & Body Composition</h2>
-        <p className="text-xs text-slate-400">Gadgetbridge watch sleep, heart rate & steps (via Health Connect) + Simple Weight Tracker trends</p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-white">Biometrics & Body Composition</h2>
+          <p className="mt-1 text-xs text-slate-400">
+            Sleep, heart rate, activity and body composition · grouped by {period === 'daily' ? 'day' : period === 'weekly' ? 'week' : 'month'}
+          </p>
+        </div>
+        <ChartPeriodToggle value={period} onChange={setPeriod} />
       </div>
 
       {/* Sleep Stages */}
       <div className="vx-card p-6">
         <div className="mb-4 flex items-center gap-2">
           <Moon className="h-4 w-4 text-cyanGlow" />
-          <h3 className="text-sm font-bold text-white">Sleep Stages Breakdown (Hours)</h3>
+          <h3 className="text-sm font-bold text-white">Sleep stages (average hours)</h3>
         </div>
-        <div className="h-72">
+        <div className="h-64 min-w-0 sm:h-72">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={recentBio}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1b263b" vertical={false} />
-              <XAxis dataKey="label" stroke="#64748b" fontSize={11} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--vx-chart-grid)" vertical={false} />
+              <XAxis dataKey="label" stroke="#64748b" fontSize={10} interval={period === 'daily' ? 5 : 0} />
               <YAxis stroke="#64748b" fontSize={11} />
-              <Tooltip
-                contentStyle={{ backgroundColor: '#0d1320', border: '1px solid #1f2b42', borderRadius: '12px', fontSize: '12px' }}
-              />
-              <Bar dataKey="deep_h" stackId="sleep" fill="#38bdf8" name="Deep (h)" />
-              <Bar dataKey="rem_h" stackId="sleep" fill="#a78bfa" name="REM (h)" />
-              <Bar dataKey="light_h" stackId="sleep" fill="#1e3a5f" name="Light (h)" radius={[4, 4, 0, 0]} />
+              <Tooltip formatter={createChartTooltipFormatter({ deep_h: 'h', rem_h: 'h', light_h: 'h' })} />
+              <Bar dataKey="deep_h" stackId="sleep" fill="var(--vx-chart-cyan)" name="Deep (h)" />
+              <Bar dataKey="rem_h" stackId="sleep" fill="var(--vx-chart-violet)" name="REM (h)" />
+              <Bar dataKey="light_h" stackId="sleep" fill="var(--vx-chart-deep)" name="Light (h)" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -105,17 +119,15 @@ export const BiometricsView: React.FC<Props> = ({ biometrics, bodyMetrics, onRef
             <HeartPulse className="h-4 w-4 text-roseAlert" />
             <h3 className="text-sm font-bold text-white">Resting Heart Rate & HRV</h3>
           </div>
-          <div className="h-64">
+          <div className="h-60 min-w-0 sm:h-64">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={recentBio}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1b263b" vertical={false} />
-                <XAxis dataKey="label" stroke="#64748b" fontSize={11} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--vx-chart-grid)" vertical={false} />
+                <XAxis dataKey="label" stroke="#64748b" fontSize={10} interval={period === 'daily' ? 5 : 0} />
                 <YAxis stroke="#64748b" fontSize={11} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#0d1320', border: '1px solid #1f2b42', borderRadius: '12px', fontSize: '12px' }}
-                />
-                <Line type="monotone" dataKey="resting_hr" stroke="#fb7185" strokeWidth={2.5} dot={{ r: 2.5 }} name="Resting HR (bpm)" />
-                <Line type="monotone" dataKey="hrv_ms" stroke="#22e58b" strokeWidth={2} dot={false} name="HRV (ms)" />
+                <Tooltip formatter={createChartTooltipFormatter({ resting_hr: 'bpm', hrv_ms: 'ms' })} />
+                <Line type="monotone" dataKey="resting_hr" stroke="var(--vx-chart-rose)" strokeWidth={2.5} dot={{ r: 2.5 }} name="Resting HR (bpm)" />
+                <Line type="monotone" dataKey="hrv_ms" stroke="var(--vx-chart-green)" strokeWidth={2} dot={false} name="HRV (ms)" />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -124,18 +136,16 @@ export const BiometricsView: React.FC<Props> = ({ biometrics, bodyMetrics, onRef
         <div className="vx-card p-6">
           <div className="mb-4 flex items-center gap-2">
             <Footprints className="h-4 w-4 text-pulse" />
-            <h3 className="text-sm font-bold text-white">Daily Steps (Gadgetbridge Watch)</h3>
+            <h3 className="text-sm font-bold text-white">Average daily steps (Gadgetbridge Watch)</h3>
           </div>
-          <div className="h-64">
+          <div className="h-60 min-w-0 sm:h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={recentBio}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1b263b" vertical={false} />
-                <XAxis dataKey="label" stroke="#64748b" fontSize={11} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--vx-chart-grid)" vertical={false} />
+                <XAxis dataKey="label" stroke="#64748b" fontSize={10} interval={period === 'daily' ? 5 : 0} />
                 <YAxis stroke="#64748b" fontSize={11} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#0d1320', border: '1px solid #1f2b42', borderRadius: '12px', fontSize: '12px' }}
-                />
-                <Bar dataKey="steps" fill="#22e58b" radius={[4, 4, 0, 0]} name="Steps" />
+                <Tooltip formatter={createChartTooltipFormatter({ steps: 'steps' })} />
+                <Bar dataKey="steps" fill="var(--vx-chart-green)" radius={[4, 4, 0, 0]} name="Steps" />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -149,17 +159,15 @@ export const BiometricsView: React.FC<Props> = ({ biometrics, bodyMetrics, onRef
             <Scale className="h-4 w-4 text-violetLift" />
             <h3 className="text-sm font-bold text-white">Body Weight Trend vs 7-Day Moving Average</h3>
           </div>
-          <div className="h-72">
+          <div className="h-64 min-w-0 sm:h-72">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={weightChart}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1b263b" vertical={false} />
-                <XAxis dataKey="date" stroke="#64748b" fontSize={11} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--vx-chart-grid)" vertical={false} />
+                <XAxis dataKey="date" stroke="#64748b" fontSize={10} interval={period === 'daily' ? 5 : 0} />
                 <YAxis domain={['auto', 'auto']} stroke="#64748b" fontSize={11} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#0d1320', border: '1px solid #1f2b42', borderRadius: '12px', fontSize: '12px' }}
-                />
-                <Scatter dataKey="weight_kg" fill="#94a3b8" name="Weigh-in (kg)" />
-                <Line type="monotone" dataKey="moving_avg_7d" stroke="#22e58b" strokeWidth={2.5} dot={false} name="7d Moving Avg" />
+                <Tooltip formatter={createChartTooltipFormatter({ weight_kg: 'kg', moving_avg_7d: 'kg', body_fat_pct: '%' })} />
+                <Scatter dataKey="weight_kg" fill="var(--vx-chart-neutral)" name="Weigh-in (kg)" />
+                <Line type="monotone" dataKey="moving_avg_7d" stroke="var(--vx-chart-green)" strokeWidth={2.5} dot={false} name="7d Moving Avg" />
               </ComposedChart>
             </ResponsiveContainer>
           </div>

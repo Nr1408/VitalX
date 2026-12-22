@@ -97,8 +97,7 @@ export async function uploadExportFile(
     | '/api/v1/connectors/weight/import'
     | '/api/v1/connectors/huawei/import'
     | '/api/v1/connectors/myfitnesspal/import'
-    | '/api/v1/connectors/hevy/import'
-    | '/api/v1/connectors/strava/import',
+    | '/api/v1/connectors/hevy/import',
   fileUri: string,
   fileName: string,
   mimeType: string

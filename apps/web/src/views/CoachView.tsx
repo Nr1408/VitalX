@@ -60,7 +60,7 @@ export const CoachView: React.FC<Props> = ({ insight, onRunAI, aiLoading }) => {
         <div>
           <h2 className="text-xl font-bold text-white">VitalX AI Coach</h2>
           <p className="text-xs text-slate-400">
-            Ask questions grounded in your latest Hevy, Strava, Weight Tracker, MyFitnessPal, and Gadgetbridge (Health Connect) metrics
+            Ask questions grounded in your latest Hevy, cardio, Weight Tracker, MyFitnessPal, and Gadgetbridge (Health Connect) data
           </p>
         </div>
         <button onClick={onRunAI} disabled={aiLoading} className="vx-btn-primary">

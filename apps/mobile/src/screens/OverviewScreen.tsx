@@ -28,6 +28,8 @@ export function OverviewScreen({ overview, refreshing, onRefresh }: OverviewScre
   }
 
   const { snapshot, insight, recovery_series, recent_timeline } = overview;
+  const recentRecoveryPoints = recovery_series.slice(-14);
+  const hasCompleteReadiness = recentRecoveryPoints.length > 0 && recentRecoveryPoints.every((point) => point.score !== null);
 
   return (
     <ScrollView
@@ -35,8 +37,10 @@ export function OverviewScreen({ overview, refreshing, onRefresh }: OverviewScre
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.pulse} />}
     >
       <View style={styles.cardCenter}>
-        <Text style={styles.eyebrow}>DAILY RECOVERY</Text>
+        <Text style={styles.eyebrow}>READINESS ESTIMATE</Text>
         <RecoveryRing score={snapshot.score} status={snapshot.status} headline={snapshot.headline} />
+        <Text style={styles.formulaText}>{snapshot.score_method}</Text>
+        <Text style={styles.coverageText}>{snapshot.score_coverage}% of weighted signals available</Text>
         <Text style={styles.bodyText}>{insight.summary}</Text>
       </View>
 
@@ -128,7 +132,7 @@ export function OverviewScreen({ overview, refreshing, onRefresh }: OverviewScre
         <View style={styles.card}>
           <Text style={styles.cardTitle}>14-Day Recovery & Training Load</Text>
           <ComposedChart
-            data={recovery_series.slice(-14).map((pt) => ({
+            data={recentRecoveryPoints.map((pt) => ({
               day: pt.day.slice(5),
               strength_load: pt.strength_load,
               cardio_load: pt.cardio_load,
@@ -139,9 +143,12 @@ export function OverviewScreen({ overview, refreshing, onRefresh }: OverviewScre
               { key: 'strength_load', color: colors.violet },
               { key: 'cardio_load', color: colors.cyan },
             ]}
-            lines={[{ key: 'score', color: colors.pulse }]}
+            lines={hasCompleteReadiness ? [{ key: 'score', color: colors.pulse }] : []}
             height={240}
           />
+          {!hasCompleteReadiness && (
+            <Text style={styles.formulaText}>Readiness trend is hidden while required signals are incomplete; training loads remain visible.</Text>
+          )}
         </View>
       )}
 
@@ -194,6 +201,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 1.8, color: colors.muted },
+  formulaText: { fontSize: 11, lineHeight: 16, color: colors.dim, textAlign: 'center', marginTop: 8 },
+  coverageText: { fontSize: 11, fontWeight: '600', color: colors.muted, textAlign: 'center', marginTop: 6 },
   cardTitle: { fontSize: 16, fontWeight: '700', color: colors.text, marginBottom: 6 },
   bodyText: { fontSize: 13, lineHeight: 19, color: colors.muted, textAlign: 'center', marginTop: 8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },

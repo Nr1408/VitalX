@@ -20,7 +20,6 @@ from app.models import (
 
 DEFAULT_CONNECTORS = [
     ("hevy", "Hevy (Health Connect)", "ready", {"api_key": "", "mode": "health_connect"}),
-    ("strava", "Strava / Cardio (Health Connect)", "connected", {"client_id": "", "client_secret": "", "mode": "health_connect"}),
     ("simple_weight_tracker", "OpenScale (Health Connect)", "ready", {"mode": "health_connect"}),
     ("huawei_health", "Gadgetbridge (Health Connect)", "connected", {"mode": "health_connect"}),
     ("myfitnesspal", "MyFitnessPal (Health Connect)", "connected", {"mode": "health_connect", "calorie_target": 2350, "protein_target_g": 165}),
@@ -31,6 +30,13 @@ DEFAULT_CONNECTORS = [
 
 
 def ensure_connectors(db: Session) -> None:
+    legacy_strava = db.query(ConnectorConfig).filter(ConnectorConfig.key == "strava").first()
+    if legacy_strava:
+        db.delete(legacy_strava)
+    db.query(CardioActivity).filter(CardioActivity.source == "strava").update(
+        {"source": "cardio"},
+        synchronize_session=False,
+    )
     for key, name, status, cfg in DEFAULT_CONNECTORS:
         existing = db.query(ConnectorConfig).filter(ConnectorConfig.key == key).first()
         if not existing:
@@ -258,7 +264,7 @@ def seed_demo_data(db: Session, force: bool = False) -> int:
             db.add(workout)
             records_added += 1
 
-        # Strava Cardio: 3x/week
+        # Cardio: 3x/week
         if day_idx % 7 in (2, 4, 6):
             kind = ["Easy Zone 2 Run", "Tempo 5K Run", "Endurance Ride"][
                 [2, 4, 6].index(day_idx % 7)
@@ -269,8 +275,8 @@ def seed_demo_data(db: Session, force: bool = False) -> int:
             avg_hr = round(rng.uniform(158, 169) if "Tempo" in kind else rng.uniform(136, 148), 1)
             db.add(
                 CardioActivity(
-                    external_id=f"demo-strava:{d.isoformat()}",
-                    source="strava",
+                    external_id=f"demo-cardio:{d.isoformat()}",
+                    source="cardio",
                     name=kind,
                     activity_type="Ride" if is_ride else "Run",
                     started_at=datetime.combine(d, time(6, 45), tzinfo=timezone.utc),
@@ -293,7 +299,7 @@ def seed_demo_data(db: Session, force: bool = False) -> int:
             action="seed",
             status="info",
             records_processed=records_added,
-            message="Loaded 30-day realistic VitalX sample dataset across Hevy, Strava, Simple Weight Tracker, and Huawei Health.",
+            message="Loaded 30-day realistic VitalX sample dataset across training, cardio, nutrition, and health metrics.",
         )
     )
     db.commit()

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
@@ -21,30 +21,40 @@ async def run_recovery_analysis(db: Session = Depends(get_db)):
     insight = await generate_recovery_insight(db, snap)
     ref_day = date.fromisoformat(snap["reference_day"])
 
-    record = RecoveryAnalysis(
-        day=ref_day,
-        score=snap["score"],
-        status=snap["status"],
-        sleep_component=snap["sleep_component"],
-        rhr_component=snap["rhr_component"],
-        load_component=snap["load_component"],
-        acwr=snap["acwr"],
-        provider=insight["provider"],
-        summary=insight["summary"],
-        recommendations_json=json.dumps(insight["recommendations"]),
-        risks_json=json.dumps(insight["risks"]),
-        wins_json=json.dumps(insight["wins"]),
+    can_persist = (
+        snap["score"] is not None
+        and snap["acwr"] is not None
+        and all(snap[key] is not None for key in ("sleep_component", "rhr_component", "load_component"))
     )
-    db.add(record)
-    db.commit()
-    db.refresh(record)
+    if can_persist:
+        record = RecoveryAnalysis(
+            day=ref_day,
+            score=snap["score"],
+            status=snap["status"],
+            sleep_component=snap["sleep_component"],
+            rhr_component=snap["rhr_component"],
+            load_component=snap["load_component"],
+            acwr=snap["acwr"],
+            provider=insight["provider"],
+            summary=insight["summary"],
+            recommendations_json=json.dumps(insight["recommendations"]),
+            risks_json=json.dumps(insight["risks"]),
+            wins_json=json.dumps(insight["wins"]),
+        )
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+        generated_at = record.created_at.isoformat()
+    else:
+        generated_at = datetime.now(timezone.utc).isoformat()
 
     return {
         "snapshot": snap,
         "insight": {
             **insight,
-            "generated_at": record.created_at.isoformat(),
+            "generated_at": generated_at,
         },
+        "persisted": can_persist,
     }
 
 

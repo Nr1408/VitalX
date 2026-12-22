@@ -1,0 +1,61 @@
+═══════════════════════════════════════════════════════════════════
+   🔧 BUILD SCRIPT FIXED! REDEPLOY NOW
+═══════════════════════════════════════════════════════════════════
+
+The build.sh script has been updated to work with Playwright 1.48.0.
+
+═══════════════════════════════════════════════════════════════════
+   QUICK REDEPLOY STEPS
+═══════════════════════════════════════════════════════════════════
+
+METHOD 1: Vercel CLI (Fastest)
+-------------------------------
+cd C:\VitalX\artifacts\vitalx-vercel
+vercel --prod
+
+
+METHOD 2: Vercel Dashboard (No CLI needed)
+-------------------------------------------
+1. Go to: https://vercel.com/dashboard
+2. Click your "vitalx" project
+3. Deployments tab
+4. Find latest deployment
+5. Click "..." menu → "Redeploy"
+6. Confirm redeploy
+
+
+METHOD 3: Git Push (If connected to Git)
+-----------------------------------------
+cd C:\VitalX\artifacts\vitalx-vercel
+git add build.sh
+git commit -m "Fix Playwright install command"
+git push
+
+
+═══════════════════════════════════════════════════════════════════
+   WHAT WAS FIXED
+═══════════════════════════════════════════════════════════════════
+
+BEFORE:
+  playwright install chromium --only-shell
+  ❌ Error: unknown option '--only-shell'
+
+AFTER:
+  playwright install chromium
+  ✅ Installs full Chromium browser
+  ✅ Still compresses to save space
+
+═══════════════════════════════════════════════════════════════════
+   AFTER REDEPLOYMENT
+═══════════════════════════════════════════════════════════════════
+
+1. Build should complete successfully (~3-5 minutes)
+2. Look for in build logs:
+   "✅ Browser bundle created: chromium-XXXX"
+
+3. Then set environment variable:
+   VITALX_BROWSER_ARCHIVE = .browser/chromium.tar.gz
+
+4. Test Hevy workout sync!
+
+═══════════════════════════════════════════════════════════════════

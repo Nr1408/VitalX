@@ -3,20 +3,13 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.connectors.hevy import import_hevy_csv, sync_hevy_workouts
 from app.connectors.huawei_health import import_huawei_export
 from app.connectors.myfitnesspal import import_myfitnesspal_csv
-from app.connectors.strava import (
-    build_strava_auth_url,
-    exchange_strava_code,
-    import_strava_csv,
-    sync_strava_activities,
-)
 from app.connectors.weight_tracker import import_weight_file
 from app.database import get_db
 from app.models import ConnectorConfig, SyncLog
@@ -64,7 +57,13 @@ def _log(db: Session, source: str, action: str, status: str, count: int, msg: st
 def list_connectors(db: Session = Depends(get_db)):
     ensure_connectors(db)
     rows = db.query(ConnectorConfig).order_by(ConnectorConfig.id.asc()).all()
-    logs = db.query(SyncLog).order_by(SyncLog.created_at.desc()).limit(20).all()
+    logs = (
+        db.query(SyncLog)
+        .filter(SyncLog.source != "strava")
+        .order_by(SyncLog.created_at.desc())
+        .limit(20)
+        .all()
+    )
     return {
         "connectors": [
             {
@@ -105,10 +104,6 @@ def update_connector(key: str, payload: ConnectorUpdate, db: Session = Depends(g
     if key == "hevy" and current.get("api_key"):
         row.status = "configured"
         row.last_message = "API key saved — click Sync Now to pull workouts."
-    elif key == "strava" and current.get("client_id") and current.get("client_secret"):
-        if not current.get("access_token"):
-            row.status = "configured"
-            row.last_message = "Credentials saved — click Connect Strava OAuth."
     elif key == "ai_provider":
         row.status = "connected"
         row.last_message = f"Active provider: {current.get('provider', 'builtin')}"
@@ -148,84 +143,6 @@ async def upload_hevy_csv(file: UploadFile = File(...), db: Session = Depends(ge
         return res
     except Exception as exc:
         _log(db, "hevy", "csv_import", "error", 0, str(exc))
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@router.get("/strava/auth-url")
-def get_strava_auth_url(db: Session = Depends(get_db)):
-    row = _get_or_create(db, "strava")
-    cfg = json.loads(row.config_json or "{}")
-    client_id = cfg.get("client_id") or settings.strava_client_id
-    if not client_id:
-        raise HTTPException(status_code=400, detail="Save your Strava Client ID and Client Secret first.")
-    redirect_uri = cfg.get("redirect_uri") or settings.strava_redirect_uri
-    return {"url": build_strava_auth_url(client_id, redirect_uri)}
-
-
-@router.get("/strava/callback", response_class=HTMLResponse)
-async def strava_callback(code: str = Query(...), db: Session = Depends(get_db)):
-    row = _get_or_create(db, "strava")
-    cfg = json.loads(row.config_json or "{}")
-    client_id = cfg.get("client_id") or settings.strava_client_id
-    client_secret = cfg.get("client_secret") or settings.strava_client_secret
-    try:
-        token_data = await exchange_strava_code(client_id, client_secret, code)
-        cfg.update(
-            {
-                "access_token": token_data.get("access_token"),
-                "refresh_token": token_data.get("refresh_token"),
-                "expires_at": token_data.get("expires_at"),
-                "athlete_name": (token_data.get("athlete") or {}).get("firstname", ""),
-            }
-        )
-        row.config_json = json.dumps(cfg)
-        row.status = "connected"
-        row.last_message = f"Connected Strava athlete {cfg.get('athlete_name') or ''}".strip()
-        db.commit()
-        _log(db, "strava", "oauth", "success", 1, row.last_message)
-        return HTMLResponse(
-            "<html><body style='background:#090d16;color:#e5f9ef;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh'>"
-            "<div style='text-align:center'><h2>Strava Connected!</h2><p>You can close this tab and click Sync Now in VitalX.</p></div></body></html>"
-        )
-    except Exception as exc:
-        _log(db, "strava", "oauth", "error", 0, str(exc))
-        return HTMLResponse(f"<h3>Strava OAuth Failed</h3><p>{exc}</p>", status_code=400)
-
-
-@router.post("/strava/sync")
-async def trigger_strava_sync(db: Session = Depends(get_db)):
-    row = _get_or_create(db, "strava")
-    cfg = json.loads(row.config_json or "{}")
-    cfg.setdefault("client_id", settings.strava_client_id)
-    cfg.setdefault("client_secret", settings.strava_client_secret)
-    try:
-        res, updated_cfg = await sync_strava_activities(db, cfg)
-        row.config_json = json.dumps(updated_cfg)
-        row.status = "connected"
-        row.last_synced_at = datetime.now(timezone.utc)
-        row.last_message = res["message"]
-        db.commit()
-        _log(db, "strava", "api_sync", "success", res["processed"], res["message"])
-        return res
-    except Exception as exc:
-        _log(db, "strava", "api_sync", "error", 0, str(exc))
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@router.post("/strava/import")
-async def upload_strava_csv(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    content = await file.read()
-    try:
-        res = import_strava_csv(db, content)
-        row = _get_or_create(db, "strava")
-        row.status = "connected"
-        row.last_synced_at = datetime.now(timezone.utc)
-        row.last_message = res["message"]
-        db.commit()
-        _log(db, "strava", "csv_import", "success", res["processed"], res["message"])
-        return res
-    except Exception as exc:
-        _log(db, "strava", "csv_import", "error", 0, str(exc))
         raise HTTPException(status_code=400, detail=str(exc))
 
 

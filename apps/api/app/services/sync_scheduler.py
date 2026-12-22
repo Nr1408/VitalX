@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.connectors.hevy import sync_hevy_workouts
-from app.connectors.strava import sync_strava_activities
 from app.database import SessionLocal
 from app.models import ConnectorConfig, RecoveryAnalysis, SyncLog
 from app.services.ai_coach import generate_recovery_insight
@@ -74,7 +73,7 @@ def save_schedule_config(db: Session, enabled: bool, slots: list[str], auto_anal
 
 async def run_full_cloud_sync(db: Session, trigger_label: str = "manual", auto_analyze: bool = True) -> dict[str, Any]:
     """
-    Runs all configured cloud API syncs (Hevy, Strava) and optionally refreshes
+    Runs all configured cloud API syncs (Hevy) and optionally refreshes
     the full-context AI recovery analysis after new data arrives.
     """
     results: dict[str, Any] = {}
@@ -98,49 +97,39 @@ async def run_full_cloud_sync(db: Session, trigger_label: str = "manual", auto_a
     else:
         results["hevy"] = {"ok": False, "skipped": True, "message": "Hevy API key not configured (using CSV or demo)."}
 
-    # Strava
-    strava_row = db.query(ConnectorConfig).filter(ConnectorConfig.key == "strava").first()
-    strava_cfg = json.loads(strava_row.config_json or "{}") if strava_row else {}
-    if strava_cfg.get("access_token") or strava_cfg.get("refresh_token"):
-        strava_cfg.setdefault("client_id", settings.strava_client_id)
-        strava_cfg.setdefault("client_secret", settings.strava_client_secret)
-        try:
-            res, updated_cfg = await sync_strava_activities(db, strava_cfg)
-            results["strava"] = {"ok": True, "message": res["message"]}
-            if strava_row:
-                strava_row.config_json = json.dumps(updated_cfg)
-                strava_row.status = "connected"
-                strava_row.last_synced_at = datetime.now(timezone.utc)
-                strava_row.last_message = res["message"]
-            db.add(SyncLog(source="strava", action=f"auto_sync:{trigger_label}", status="success", records_processed=res["processed"], message=res["message"]))
-        except Exception as exc:
-            results["strava"] = {"ok": False, "message": str(exc)}
-            db.add(SyncLog(source="strava", action=f"auto_sync:{trigger_label}", status="error", records_processed=0, message=str(exc)))
-    else:
-        results["strava"] = {"ok": False, "skipped": True, "message": "Strava OAuth not connected yet (using CSV or demo)."}
-
     # Optionally refresh AI Recovery Analysis with all 5 sources
     if auto_analyze:
         try:
             snap = build_snapshot(db)
             insight = await generate_recovery_insight(db, snap)
-            db.add(
-                RecoveryAnalysis(
-                    day=datetime.fromisoformat(snap["reference_day"]).date(),
-                    score=snap["score"],
-                    status=snap["status"],
-                    sleep_component=snap["sleep_component"],
-                    rhr_component=snap["rhr_component"],
-                    load_component=snap["load_component"],
-                    acwr=snap["acwr"],
-                    provider=insight["provider"],
-                    summary=insight["summary"],
-                    recommendations_json=json.dumps(insight["recommendations"]),
-                    risks_json=json.dumps(insight["risks"]),
-                    wins_json=json.dumps(insight["wins"]),
-                )
+            can_persist = (
+                snap["score"] is not None
+                and snap["acwr"] is not None
+                and all(snap[key] is not None for key in ("sleep_component", "rhr_component", "load_component"))
             )
-            results["ai_analysis"] = {"ok": True, "provider": insight["provider"], "score": snap["score"]}
+            if can_persist:
+                db.add(
+                    RecoveryAnalysis(
+                        day=datetime.fromisoformat(snap["reference_day"]).date(),
+                        score=snap["score"],
+                        status=snap["status"],
+                        sleep_component=snap["sleep_component"],
+                        rhr_component=snap["rhr_component"],
+                        load_component=snap["load_component"],
+                        acwr=snap["acwr"],
+                        provider=insight["provider"],
+                        summary=insight["summary"],
+                        recommendations_json=json.dumps(insight["recommendations"]),
+                        risks_json=json.dumps(insight["risks"]),
+                        wins_json=json.dumps(insight["wins"]),
+                    )
+                )
+            results["ai_analysis"] = {
+                "ok": True,
+                "provider": insight["provider"],
+                "score": snap["score"],
+                "persisted": can_persist,
+            }
         except Exception as exc:
             results["ai_analysis"] = {"ok": False, "message": str(exc)}
 

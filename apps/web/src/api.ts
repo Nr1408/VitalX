@@ -20,11 +20,13 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(path, options);
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
+    const body = await res.text();
+    if (!body) throw new Error(detail);
     try {
-      const data = await res.json();
-      detail = data.detail || JSON.stringify(data);
+      const data = JSON.parse(body);
+      detail = typeof data === 'string' ? data : data.detail || JSON.stringify(data);
     } catch {
-      detail = await res.text();
+      detail = body;
     }
     throw new Error(detail);
   }
@@ -83,8 +85,6 @@ export const api = {
       body: JSON.stringify({ config }),
     }),
   syncHevy: () => request<{ message: string }>('/api/v1/connectors/hevy/sync', { method: 'POST' }),
-  syncStrava: () => request<{ message: string }>('/api/v1/connectors/strava/sync', { method: 'POST' }),
-  getStravaAuthUrl: () => request<{ url: string }>('/api/v1/connectors/strava/auth-url'),
   uploadFile: async (endpoint: string, file: File) => {
     const fd = new FormData();
     fd.append('file', file);

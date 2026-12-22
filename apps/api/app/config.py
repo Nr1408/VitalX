@@ -31,12 +31,6 @@ class Settings:
         ]
     )
     hevy_api_key: str = os.getenv("HEVY_API_KEY", "")
-    strava_client_id: str = os.getenv("STRAVA_CLIENT_ID", "")
-    strava_client_secret: str = os.getenv("STRAVA_CLIENT_SECRET", "")
-    strava_redirect_uri: str = os.getenv(
-        "STRAVA_REDIRECT_URI",
-        "http://localhost:8000/api/v1/connectors/strava/callback",
-    )
     ai_provider: str = os.getenv("AI_PROVIDER", "builtin")
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")

@@ -1,19 +1,22 @@
 export interface Snapshot {
   reference_day: string;
-  score: number;
-  status: 'optimal' | 'moderate' | 'low';
+  score: number | null;
+  status: 'optimal' | 'moderate' | 'low' | 'unknown';
   headline: string;
   readiness_advice: string;
-  sleep_component: number;
-  rhr_component: number;
-  load_component: number;
-  acwr: number;
+  sleep_component: number | null;
+  rhr_component: number | null;
+  load_component: number | null;
+  acwr: number | null;
+  score_coverage: number;
+  score_method: string;
   sleep_hours_latest: number | null;
   sleep_score_latest: number | null;
   sleep_baseline: number | null;
   rhr_latest: number | null;
   rhr_baseline: number | null;
   hrv_latest: number | null;
+  hrv_baseline: number | null;
   steps_latest: number | null;
   steps_avg_7d: number | null;
   acute_load: number;
@@ -47,9 +50,9 @@ export interface AIInsight {
 
 export interface RecoveryPoint {
   day: string;
-  score: number;
+  score: number | null;
   status: string;
-  acwr: number;
+  acwr: number | null;
   strength_load: number;
   cardio_load: number;
   total_load: number;

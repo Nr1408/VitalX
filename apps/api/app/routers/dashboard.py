@@ -48,7 +48,7 @@ def _serialize_workout(w: Workout) -> WorkoutOut:
 @router.get("/dashboard/overview")
 async def get_dashboard_overview(db: Session = Depends(get_db)):
     snap = build_snapshot(db)
-    series = build_recovery_timeseries(db, days=30)
+    series = build_recovery_timeseries(db, days=365)
 
     latest_analysis = db.query(RecoveryAnalysis).order_by(RecoveryAnalysis.created_at.desc()).first()
     if latest_analysis:
@@ -82,7 +82,7 @@ async def get_dashboard_overview(db: Session = Depends(get_db)):
             {
                 "id": f"c-{c.id}",
                 "kind": "cardio",
-                "source": "Strava",
+                "source": "Cardio",
                 "title": c.name,
                 "subtitle": f"{c.distance_km:.1f} km • {c.duration_minutes:.0f} min" + (f" • {c.avg_hr:.0f} bpm" if c.avg_hr else ""),
                 "timestamp": c.started_at.isoformat(),
@@ -190,13 +190,14 @@ def workouts_summary(db: Session = Depends(get_db)):
 
 @router.get("/cardio", response_model=list[CardioOut])
 def list_cardio(limit: int = Query(default=40, le=200), db: Session = Depends(get_db)):
-    return (
+    rows = (
         db.query(CardioActivity)
         .filter(CardioActivity.source != "hevy_legacy")
         .order_by(CardioActivity.started_at.desc())
         .limit(limit)
         .all()
     )
+    return [CardioOut.model_validate(row).model_copy(update={"source": "cardio"}) for row in rows]
 
 
 @router.get("/cardio/summary")
@@ -342,7 +343,7 @@ def nutrition_summary(db: Session = Depends(get_db)):
         "protein_target_g": prot_target,
         "latest_day": latest_day,
         "avg_7d": avg7,
-        "daily_trend": daily_trend[-21:],
+        "daily_trend": daily_trend[-365:],
     }
 
 

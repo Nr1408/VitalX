@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Area,
   Bar,
@@ -23,6 +23,9 @@ import {
 } from 'lucide-react';
 import { RecoveryRing } from '../components/RecoveryRing';
 import { hasDashboardRecords } from '../dashboardData';
+import { createChartTooltipFormatter } from '../components/ChartTooltip';
+import { ChartPeriodToggle } from '../components/ChartPeriodToggle';
+import { average, groupByPeriod, type ChartPeriod } from '../chartPeriods';
 import type { OverviewResponse } from '../types';
 
 interface Props {
@@ -34,6 +37,7 @@ interface Props {
 
 export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavigate }) => {
   const { snapshot: s, insight, recovery_series, recent_timeline } = data;
+  const [period, setPeriod] = useState<ChartPeriod>('daily');
 
   if (!hasDashboardRecords(data)) {
     return (
@@ -57,10 +61,14 @@ export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavi
     );
   }
 
-  const chartData = recovery_series.slice(-14).map((p) => ({
-    ...p,
-    label: p.day.slice(5),
-  }));
+  const chartData = groupByPeriod(recovery_series, period, (point) => point.day)
+    .slice(period === 'daily' ? -30 : -12)
+    .map(({ label, items }) => ({
+      label,
+      score: average(items.map((item) => item.score)),
+      strength_load: average(items.map((item) => item.strength_load)),
+      cardio_load: average(items.map((item) => item.cardio_load)),
+    }));
 
   const kpis = [
     {
@@ -75,7 +83,7 @@ export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavi
       label: 'Resting HR',
       value: s.rhr_latest != null ? `${Math.round(s.rhr_latest)} bpm` : '—',
       sub:
-        s.rhr_baseline != null
+        s.rhr_baseline != null && s.rhr_latest != null
           ? `${(s.rhr_latest! - s.rhr_baseline).toFixed(1)} vs ${s.rhr_baseline.toFixed(0)} bpm avg`
           : 'Gadgetbridge Watch',
       icon: HeartPulse,
@@ -83,9 +91,9 @@ export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavi
       bg: 'bg-roseAlert/10',
     },
     {
-      label: '7d Training Load',
-      value: `${Math.round(s.week_strength_load + s.week_cardio_load)}`,
-      sub: `ACWR ${s.acwr.toFixed(2)} • ${s.week_cardio_km.toFixed(1)} km cardio`,
+      label: '7d Strength / Cardio Load',
+      value: `${Math.round(s.week_strength_load)} / ${Math.round(s.week_cardio_load)}`,
+      sub: `sRPE-min / min • ACWR ${s.acwr?.toFixed(2) ?? '—'} • ${s.week_cardio_km.toFixed(1)} km`,
       icon: Flame,
       accent: 'text-amberWarn',
       bg: 'bg-amberWarn/10',
@@ -104,23 +112,61 @@ export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavi
   ];
 
   const componentBars = [
-    { label: 'Sleep Quality', val: s.sleep_component, color: 'bg-cyanGlow', weight: '40%' },
+    { label: 'Sleep Duration', val: s.sleep_component, color: 'bg-cyanGlow', weight: '40%' },
     { label: 'Resting HR & HRV', val: s.rhr_component, color: 'bg-pulse', weight: '30%' },
     { label: 'Load Balance (ACWR)', val: s.load_component, color: 'bg-violetLift', weight: '30%' },
   ];
 
   return (
     <div className="space-y-6">
+      <div className="overview-hero">
+        <div className="relative z-10 max-w-2xl">
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-pulse">VitalX · Daily performance</p>
+          <h2 className="mt-3 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">Make today count.</h2>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-600 sm:text-base">
+            Your recovery, movement, and nutrition in one clear picture—so you can train with intention.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <span className="rounded-full border border-borderSubtle/80 bg-surface/65 px-3 py-1.5 text-xs font-medium text-slate-700">
+              {new Date(`${s.reference_day}T00:00:00`).toLocaleDateString(undefined, {
+                weekday: 'long', month: 'short', day: 'numeric',
+              })}
+            </span>
+            <span className="rounded-full border border-borderSubtle/80 bg-surface/65 px-3 py-1.5 text-xs font-medium text-slate-700">
+              {data.counts.workouts + data.counts.cardio} sessions tracked
+            </span>
+            {data.has_demo_data && (
+              <span className="rounded-full border border-amberWarn/20 bg-amberWarn/10 px-3 py-1.5 text-xs font-semibold text-amberWarn">
+                Sample data
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="hero-visual" aria-hidden="true">
+          <div className="hero-orbit">
+            <div className="hero-core">
+              <Activity className="h-8 w-8" />
+            </div>
+          </div>
+          <div className="hero-caption">
+            <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-slate-500">Readiness</p>
+            <p className="mt-0.5 text-sm font-bold text-slate-900">
+              {s.score == null ? s.headline : `${s.score}/100 · ${s.headline}`}
+            </p>
+          </div>
+        </div>
+      </div>
+
       {/* Top Hero Grid */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         <div className="vx-card flex flex-col justify-between p-6 xl:col-span-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">Daily Readiness</h2>
-              <p className="text-xs text-slate-500">Ref: {s.reference_day}</p>
+              <p className="text-xs text-slate-500">Ref: {s.reference_day} · {s.score_coverage}% signals</p>
             </div>
             <span className="rounded-lg border border-borderSubtle bg-obsidian/60 px-2.5 py-1 text-xs font-medium text-slate-300">
-              ACWR {s.acwr.toFixed(2)}
+              ACWR {s.acwr?.toFixed(2) ?? '—'}
             </span>
           </div>
 
@@ -135,16 +181,21 @@ export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavi
                   <span className="text-slate-300">
                     {b.label} <span className="text-slate-500">({b.weight})</span>
                   </span>
-                  <span className="font-semibold text-white">{Math.round(b.val)}%</span>
+                  <span className="font-semibold text-white">{b.val == null ? '—' : `${Math.round(b.val)}%`}</span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-obsidian">
                   <div
                     className={`h-full rounded-full ${b.color} transition-all duration-700`}
-                    style={{ width: `${Math.min(100, Math.max(5, b.val))}%` }}
+                    style={{ width: `${b.val == null ? 0 : Math.min(100, Math.max(0, b.val))}%` }}
                   />
                 </div>
               </div>
             ))}
+            <details className="pt-1 text-xs text-slate-500">
+              <summary className="cursor-pointer select-none">How this estimate is calculated</summary>
+              <p className="mt-2 leading-relaxed">{s.score_method}</p>
+              <p className="mt-1">{s.score_coverage}% of weighted signals available.</p>
+            </details>
           </div>
         </div>
 
@@ -220,7 +271,7 @@ export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavi
               Hevy: <strong className="text-slate-200">{data.counts.workouts}</strong> workouts
             </span>
             <span className="rounded-lg bg-obsidian/70 px-2.5 py-1">
-              Strava: <strong className="text-slate-200">{data.counts.cardio}</strong> activities
+              Cardio: <strong className="text-slate-200">{data.counts.cardio}</strong> activities
             </span>
             <span className="rounded-lg bg-obsidian/70 px-2.5 py-1">
               Weight Tracker: <strong className="text-slate-200">{data.counts.weights}</strong> logs
@@ -258,40 +309,36 @@ export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavi
       {/* Chart + Timeline */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         <div className="vx-card p-6 xl:col-span-8">
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-base font-bold text-white">Recovery Score vs Training Load (14d)</h3>
-              <p className="text-xs text-slate-400">Combined Hevy strength + Strava cardio load against daily recovery</p>
+              <h3 className="text-base font-bold text-white">Recovery & training load</h3>
+              <p className="text-xs text-slate-400">
+                Readiness estimate with separate strength sRPE-min and cardio minutes · {period === 'daily' ? 'last 30 days' : `last 12 ${period === 'weekly' ? 'weeks' : 'months'}`}
+              </p>
             </div>
+            <ChartPeriodToggle value={period} onChange={setPeriod} />
           </div>
-          <div className="h-72 w-full">
+          <div className="h-64 w-full min-w-0 sm:h-72">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={chartData}>
                 <defs>
                   <linearGradient id="recGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#22e58b" stopOpacity={0.32} />
-                    <stop offset="95%" stopColor="#22e58b" stopOpacity={0} />
+                    <stop offset="5%" stopColor="var(--vx-chart-green)" stopOpacity={0.32} />
+                    <stop offset="95%" stopColor="var(--vx-chart-green)" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1b263b" vertical={false} />
-                <XAxis dataKey="label" stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--vx-chart-grid)" vertical={false} />
+                <XAxis dataKey="label" stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} interval={period === 'daily' ? 5 : 0} />
                 <YAxis yAxisId="left" stroke="#64748b" fontSize={12} domain={[0, 100]} tickLine={false} axisLine={false} />
                 <YAxis yAxisId="right" orientation="right" stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#0d1320',
-                    border: '1px solid #1f2b42',
-                    borderRadius: '12px',
-                    fontSize: '12px',
-                  }}
-                />
-                <Bar yAxisId="right" dataKey="strength_load" stackId="load" fill="#a78bfa" name="Strength Load" radius={[0, 0, 0, 0]} />
-                <Bar yAxisId="right" dataKey="cardio_load" stackId="load" fill="#38bdf8" name="Cardio Load" radius={[4, 4, 0, 0]} />
+                <Tooltip formatter={createChartTooltipFormatter({ score: 'points', strength_load: 'sRPE-min', cardio_load: 'min' })} />
+                <Bar yAxisId="right" dataKey="strength_load" fill="var(--vx-chart-violet)" name="Strength sRPE-min" radius={[4, 4, 0, 0]} />
+                <Bar yAxisId="right" dataKey="cardio_load" fill="var(--vx-chart-cyan)" name="Cardio min" radius={[4, 4, 0, 0]} />
                 <Area
                   yAxisId="left"
                   type="monotone"
                   dataKey="score"
-                  stroke="#22e58b"
+                  stroke="var(--vx-chart-green)"
                   strokeWidth={2.5}
                   fill="url(#recGrad)"
                   name="Recovery Score"

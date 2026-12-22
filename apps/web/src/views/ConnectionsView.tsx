@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   Clock,
   Database,
-  ExternalLink,
   RefreshCw,
   Smartphone,
   Sparkles,
@@ -23,7 +22,7 @@ const statusBadge = (status: string) => {
   if (status === 'connected') return 'bg-pulse/15 text-pulse border-pulse/30';
   if (status === 'awaiting_mobile') return 'bg-amberWarn/15 text-amberWarn border-amberWarn/30';
   if (status === 'configured' || status === 'ready') return 'bg-cyanGlow/15 text-cyanGlow border-cyanGlow/30';
-  return 'bg-slate-800 text-slate-400 border-borderSubtle';
+  return 'bg-slate-100 text-slate-600 border-borderSubtle';
 };
 
 export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
@@ -34,8 +33,6 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
   const [busy, setBusy] = useState<string | null>(null);
 
   const [hevyKey, setHevyKey] = useState('');
-  const [stravaId, setStravaId] = useState('');
-  const [stravaSecret, setStravaSecret] = useState('');
   const [aiProvider, setAiProvider] = useState('builtin');
   const [aiKey, setAiKey] = useState('');
   const [aiModel, setAiModel] = useState('gemini-2.5-flash');
@@ -54,8 +51,6 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
     const aiCfg = res.connectors.find((c) => c.key === 'ai_provider')?.config;
     if (aiCfg?.provider) setAiProvider(aiCfg.provider);
     if (aiCfg?.gemini_model) setAiModel(aiCfg.gemini_model);
-    const stravaCfg = res.connectors.find((c) => c.key === 'strava')?.config;
-    if (stravaCfg?.client_id) setStravaId(stravaCfg.client_id);
   };
 
   useEffect(() => {
@@ -178,69 +173,17 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
           {byKey('hevy')?.last_message && <p className="mt-2.5 text-xs text-slate-500">{byKey('hevy')?.last_message}</p>}
         </div>
 
-        {/* Strava */}
+        {/* Cardio */}
         <div className="vx-card p-6">
           <div className="mb-3 flex items-center justify-between">
             <div>
-              <h3 className="text-base font-bold text-white">Strava Cardio</h3>
-              <p className="text-xs text-slate-400">Reads sessions written to Health Connect. CSV import is also available.</p>
+              <h3 className="text-base font-bold text-white">Cardio</h3>
+              <p className="text-xs text-slate-400">Cardio sessions sync through Health Connect and appear in Training.</p>
             </div>
-            <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${statusBadge(byKey('strava')?.status || 'ready')}`}>
-              {byKey('strava')?.status || 'ready'}
-            </span>
           </div>
-          <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-borderSubtle bg-obsidian/40 px-4 py-5 text-center transition hover:border-cyanGlow/60">
-            <Upload className="mb-1.5 h-5 w-5 text-cyanGlow" />
-            <span className="text-sm font-medium text-slate-200">Upload Strava activities.csv</span>
-            <span className="mt-0.5 text-xs text-slate-500">No Pro API required — imports runs, rides, pace, HR & elevation</span>
-            <input type="file" accept=".csv" className="hidden" onChange={(e) => handleUpload('strava-csv', '/api/v1/connectors/strava/import', e.target.files?.[0])} />
-          </label>
-          <details className="mt-3 text-xs text-slate-400">
-            <summary className="cursor-pointer hover:text-slate-200">Optional: Strava API OAuth Sync</summary>
-            <div className="mt-2 space-y-2">
-              <div className="grid grid-cols-2 gap-2">
-                <input placeholder="Client ID" value={stravaId} onChange={(e) => setStravaId(e.target.value)} className="vx-input" />
-                <input
-                  type="password"
-                  placeholder={byKey('strava')?.config?.client_secret_set ? 'Secret saved' : 'Client Secret'}
-                  value={stravaSecret}
-                  onChange={(e) => setStravaSecret(e.target.value)}
-                  className="vx-input"
-                />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() =>
-                    runAction('strava-save', async () => {
-                      await api.updateConnector('strava', { client_id: stravaId, client_secret: stravaSecret });
-                      setStravaSecret('');
-                      return { message: 'Strava credentials saved.' };
-                    })
-                  }
-                  className="vx-btn-secondary text-xs"
-                >
-                  Save Keys
-                </button>
-                <button
-                  onClick={async () => {
-                    try {
-                      const { url } = await api.getStravaAuthUrl();
-                      window.open(url, '_blank', 'noopener');
-                    } catch (err: any) {
-                      flash(err.message);
-                    }
-                  }}
-                  className="vx-btn-secondary text-xs"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" /> Authorize OAuth
-                </button>
-                <button onClick={() => runAction('strava-sync', api.syncStrava)} className="vx-btn-primary text-xs">
-                  <RefreshCw className="h-3.5 w-3.5" /> Sync Strava
-                </button>
-              </div>
-            </div>
-          </details>
-          {byKey('strava')?.last_message && <p className="mt-2.5 text-xs text-slate-500">{byKey('strava')?.last_message}</p>}
+          <p className="rounded-xl border border-cyanGlow/20 bg-cyanGlow/5 p-3 text-xs text-slate-300">
+            No separate cardio connection is needed. Enable exercise, distance, and heart-rate sharing in Health Connect.
+          </p>
         </div>
 
         {/* Simple Weight Tracker */}
@@ -337,7 +280,7 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
               <Clock className="h-4 w-4 text-pulse" />
               <div>
                 <h3 className="text-base font-bold text-white">Auto Sync Schedule (4× Daily)</h3>
-                <p className="text-xs text-slate-400">Syncs Hevy, Strava + refreshes AI brief across the day</p>
+                <p className="text-xs text-slate-400">Syncs Hevy and refreshes the AI brief across the day</p>
               </div>
             </div>
             <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
@@ -394,7 +337,7 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
             </div>
             <div>
               <h3 className="text-base font-bold text-white">VitalX Mobile Companion (Health Connect)</h3>
-              <p className="text-xs text-slate-400">Reads Hevy, Strava, Gadgetbridge, MyFitnessPal and OpenScale via Health Connect.</p>
+              <p className="text-xs text-slate-400">Reads Hevy, cardio, Gadgetbridge, MyFitnessPal and OpenScale via Health Connect.</p>
             </div>
           </div>
           {mobileInfo && (

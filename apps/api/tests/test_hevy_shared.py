@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.connectors.hevy import extract_hevy_workout_url, import_hevy_csv
 from app.connectors.hevy_shared import ingest_hevy_sessions, parse_shared_rows
 from app.database import Base, get_db
-from app.models import CardioActivity, Workout
+from app.models import CardioActivity, ConnectorConfig, Workout
 from app.routers import dashboard, mobile_sync
 from app.schemas import MobileHevySession
 from app.seed import ensure_connectors
@@ -74,6 +74,34 @@ class HevySharedTests(unittest.TestCase):
         self.assertEqual(sets[1]["rpe"], 8.5)
         with self.assertRaises(ValueError):
             parse_shared_rows([{"name": "Plank", "rows": [{"label": "1", "text": "60 seconds"}]}])
+
+    def test_ensure_connectors_removes_legacy_strava_config_and_keeps_cardio(self):
+        self.db.add(
+            ConnectorConfig(
+                key="strava",
+                display_name="Strava",
+                status="connected",
+                config_json='{"access_token":"legacy-token"}',
+            )
+        )
+        self.db.add(
+            CardioActivity(
+                external_id="legacy-strava-cardio",
+                source="strava",
+                name="Morning Run",
+                started_at=self.session.started_at,
+                duration_minutes=30,
+                distance_km=5,
+            )
+        )
+        self.db.commit()
+
+        ensure_connectors(self.db)
+
+        self.assertIsNone(self.db.query(ConnectorConfig).filter_by(key="strava").first())
+        cardio = self.db.query(CardioActivity).filter_by(external_id="legacy-strava-cardio").one()
+        self.assertEqual(cardio.source, "cardio")
+        self.assertIsNotNone(self.db.query(ConnectorConfig).filter_by(key="hevy").first())
 
     def test_mobile_sync_imports_link_and_reclassifies_legacy_cardio(self):
         engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
