@@ -63,17 +63,15 @@ def health():
 # Try multiple locations for web files
 web_dir = os.getenv("VITALX_WEB_DIR")
 if not web_dir:
-    # On Vercel, files are structured differently
-    # The function runs from the api directory, but web files are at root level
     base = Path(__file__).resolve()
     
-    # Try various paths
+    # Primary: check if web files are in the same directory as the API (copied by build.sh)
     candidates = [
-        Path("/vercel/path0/apps/web/dist"),  # Vercel structure
-        Path("/var/task/apps/web/dist"),  # Alternative serverless structure
-        base.parent.parent.parent / "apps" / "web" / "dist",  # Monorepo from api/app/main.py
-        base.parent.parent.parent.parent / "apps" / "web" / "dist",  # One more level up
-        Path.cwd() / "apps" / "web" / "dist",  # From current working directory
+        base.parent / "web",  # apps/api/app/web (sibling to main.py)
+        base.parent.parent / "web",  # apps/api/web
+        base.parent.parent.parent / "web" / "dist",  # apps/web/dist
+        Path.cwd() / "apps" / "web" / "dist",
+        Path("/vercel/path0/apps/web/dist"),
     ]
     
     for candidate in candidates:
@@ -83,14 +81,13 @@ if not web_dir:
             break
     
     if not web_dir:
-        print(f"[VitalX] ⚠️  Could not find web UI. Checked paths:")
-        print(f"  - CWD: {Path.cwd()}")
-        print(f"  - __file__: {base}")
+        print(f"[VitalX] ⚠️  Could not find web UI. Checked:")
+        print(f"  CWD: {Path.cwd()}")
         for candidate in candidates:
             print(f"  - {candidate} (exists: {candidate.exists()})")
 
 if web_dir and Path(web_dir).is_dir():
     app.mount("/", StaticFiles(directory=web_dir, html=True), name="dashboard")
-    print(f"[VitalX] 🚀 Serving web dashboard from: {web_dir}")
+    print(f"[VitalX] 🚀 Serving web dashboard")
 else:
-    print(f"[VitalX] ⚠️  Running in API-only mode (no web UI)")
+    print(f"[VitalX] ⚠️  API-only mode")

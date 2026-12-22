@@ -4,13 +4,10 @@
     "sin1"
   ],
   "buildCommand": "bash build.sh",
-  "outputDirectory": "apps/web/dist",
   "functions": {
     "apps/api/app/main.py": {
+      "runtime": "python3.12",
       "includeFiles": "apps/web/dist/**"
     }
-  },
-  "env": {
-    "VITALX_WEB_DIR": "apps/web/dist"
   }
 }
