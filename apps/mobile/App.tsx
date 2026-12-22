@@ -291,3 +291,4 @@ const styles = StyleSheet.create({
   tabItem: { alignItems: 'center', gap: 2, flex: 1 },
   tabLabel: { fontSize: 10, color: colors.dim, fontWeight: '600' },
 });
+
