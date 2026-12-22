@@ -1,5 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { HealthConnectSnapshot } from './healthConnect';
+import type {
+  BodyMetric,
+  CardioActivity,
+  CardioSummary,
+  DailyBiometric,
+  NutritionEntry,
+  NutritionSummary,
+  Workout,
+  WorkoutSummary,
+  AIInsight,
+  Snapshot,
+} from '../types';
 
 const KEY_URL = 'vitalx_api_url';
 const KEY_TOKEN = 'vitalx_sync_token';
@@ -105,4 +117,97 @@ export async function uploadExportFile(
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
   return data;
+}
+
+// Training data
+export async function fetchWorkouts(apiUrl: string): Promise<Workout[]> {
+  const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/api/v1/workouts`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchWorkoutSummary(apiUrl: string): Promise<WorkoutSummary> {
+  const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/api/v1/workouts/summary`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchCardio(apiUrl: string): Promise<CardioActivity[]> {
+  const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/api/v1/cardio`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchCardioSummary(apiUrl: string): Promise<CardioSummary> {
+  const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/api/v1/cardio/summary`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// Biometrics data
+export async function fetchBiometrics(apiUrl: string): Promise<DailyBiometric[]> {
+  const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/api/v1/biometrics`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchBodyMetrics(apiUrl: string): Promise<BodyMetric[]> {
+  const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/api/v1/body-metrics`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// Nutrition data
+export async function fetchNutrition(apiUrl: string): Promise<NutritionEntry[]> {
+  const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/api/v1/nutrition`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchNutritionSummary(apiUrl: string): Promise<NutritionSummary> {
+  const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/api/v1/nutrition/summary`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function logMeal(
+  settings: MobileSettings,
+  payload: {
+    meal_name: string;
+    calories: number;
+    protein_g: number;
+    carbs_g: number;
+    fat_g: number;
+    water_ml?: number | null;
+  }
+): Promise<NutritionEntry> {
+  const res = await fetch(`${settings.apiUrl.replace(/\/+$/, '')}/api/v1/nutrition`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// AI Coach
+export async function runAIAnalysis(apiUrl: string): Promise<{ snapshot: Snapshot; insight: AIInsight }> {
+  const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/api/v1/ai/analyze`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function chatWithCoach(
+  apiUrl: string,
+  question: string
+): Promise<{ provider: string; answer: string; highlights: string[] }> {
+  const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/api/v1/ai/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
