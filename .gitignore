@@ -16,3 +16,5 @@ artifacts/
 .vitalx-cloud/
 .neon
 .vercel/
+
+.vercel

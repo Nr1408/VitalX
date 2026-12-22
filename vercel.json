@@ -3,11 +3,5 @@
   "regions": [
     "sin1"
   ],
-  "buildCommand": "bash build.sh",
-  "functions": {
-    "apps/api/app/main.py": {
-      "runtime": "python3.12",
-      "includeFiles": "apps/web/dist/**"
-    }
-  }
+  "buildCommand": "bash build.sh"
 }
