@@ -63,20 +63,34 @@ def health():
 # Try multiple locations for web files
 web_dir = os.getenv("VITALX_WEB_DIR")
 if not web_dir:
-    # Check standard locations for monorepo structure
-    base = Path(__file__).parent.parent.parent.parent  # Go up to repo root from apps/api/app/main.py
+    # On Vercel, files are structured differently
+    # The function runs from the api directory, but web files are at root level
+    base = Path(__file__).resolve()
+    
+    # Try various paths
     candidates = [
-        base / "apps" / "web" / "dist",  # monorepo: apps/web/dist
-        Path(__file__).parent / "web",  # local: apps/api/app/web
-        Path(__file__).parent.parent / "web",  # local: apps/api/web
+        Path("/vercel/path0/apps/web/dist"),  # Vercel structure
+        Path("/var/task/apps/web/dist"),  # Alternative serverless structure
+        base.parent.parent.parent / "apps" / "web" / "dist",  # Monorepo from api/app/main.py
+        base.parent.parent.parent.parent / "apps" / "web" / "dist",  # One more level up
+        Path.cwd() / "apps" / "web" / "dist",  # From current working directory
     ]
+    
     for candidate in candidates:
-        if candidate.is_dir() and (candidate / "index.html").exists():
+        if candidate.exists() and candidate.is_dir() and (candidate / "index.html").exists():
             web_dir = str(candidate)
-            print(f"[VitalX] Serving web UI from: {web_dir}")
+            print(f"[VitalX] ✅ Found web UI at: {web_dir}")
             break
+    
+    if not web_dir:
+        print(f"[VitalX] ⚠️  Could not find web UI. Checked paths:")
+        print(f"  - CWD: {Path.cwd()}")
+        print(f"  - __file__: {base}")
+        for candidate in candidates:
+            print(f"  - {candidate} (exists: {candidate.exists()})")
 
 if web_dir and Path(web_dir).is_dir():
     app.mount("/", StaticFiles(directory=web_dir, html=True), name="dashboard")
+    print(f"[VitalX] 🚀 Serving web dashboard from: {web_dir}")
 else:
-    print(f"[VitalX] Warning: No web UI directory found. API-only mode.")
+    print(f"[VitalX] ⚠️  Running in API-only mode (no web UI)")
