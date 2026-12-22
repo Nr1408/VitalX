@@ -60,6 +60,19 @@ def health():
     return {"status": "ok", "service": "vitalx-api"}
 
 
+# Try multiple locations for web files
 web_dir = os.getenv("VITALX_WEB_DIR")
+if not web_dir:
+    # Check standard locations
+    candidates = [
+        Path(__file__).parent / "web",  # apps/api/app/web (local)
+        Path(__file__).parent.parent / "web",  # apps/api/web (local)
+        Path(__file__).parent.parent.parent / "web" / "dist",  # apps/web/dist (monorepo)
+    ]
+    for candidate in candidates:
+        if candidate.is_dir():
+            web_dir = str(candidate)
+            break
+
 if web_dir and Path(web_dir).is_dir():
     app.mount("/", StaticFiles(directory=web_dir, html=True), name="dashboard")
