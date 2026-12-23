@@ -105,7 +105,9 @@ def _upsert_workout(
 ) -> bool:
     existing = db.query(Workout).filter(Workout.external_id == external_id).first()
     if existing:
-        existing.sets.clear()
+        # Delete sets explicitly to avoid orphaned records
+        for s in existing.sets:
+            db.delete(s)
         db.flush()
 
     duration_min = 0.0
@@ -129,6 +131,12 @@ def _upsert_workout(
         ex = s["exercise_name"]
         if est_1rm > best_by_ex.get(ex, 0.0):
             best_by_ex[ex] = est_1rm
+    
+    # Safety check: if we have sets but calculated 0 volume, something is wrong
+    # This can happen if all sets are warmup, but that's unusual
+    if parsed_sets and total_volume == 0:
+        # Recalculate including warmup sets
+        total_volume = sum(float(s["weight_kg"]) * int(s["reps"]) for s in parsed_sets)
 
     workout = existing or Workout(external_id=external_id)
     workout.source = source
@@ -142,9 +150,12 @@ def _upsert_workout(
     workout.muscle_groups_json = json.dumps(sorted(muscles))
     workout.notes = notes
     workout.is_demo = False
-    db.add(workout)
-    db.flush()
+    
+    if not existing:
+        db.add(workout)
+    db.flush()  # Ensure workout.id is available before adding sets
 
+    # Now add sets with the workout_id
     for s in parsed_sets:
         est_1rm = float(s["weight_kg"]) * (1.0 + int(s["reps"]) / 30.0)
         ex = s["exercise_name"]
@@ -162,6 +173,7 @@ def _upsert_workout(
                 is_pr=is_pr,
             )
         )
+    db.flush()  # Ensure sets are written
     return existing is None
 
 
@@ -213,6 +225,11 @@ async def sync_hevy_workouts(db: Session, api_key: str, max_pages: int = 5) -> d
                                 "rpe": float(rpe) if rpe is not None else None,
                             }
                         )
+                
+                # Skip workouts with no sets (incomplete/placeholder workouts)
+                if not parsed_sets:
+                    continue
+                
                 is_new = _upsert_workout(
                     db=db,
                     external_id=ext_id,
