@@ -78,6 +78,41 @@ async def trigger_all_sources_sync(db: Session = Depends(get_db)):
     return await run_full_cloud_sync(db, trigger_label="manual_all", auto_analyze=True)
 
 
+@router.post("/debug")
+async def debug_mobile_sync(
+    payload: MobileSyncPayload,
+    x_vitalx_token: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Debug endpoint to see what the mobile app is sending without processing it."""
+    expected = _expected_token(db)
+    if expected and x_vitalx_token != expected:
+        raise HTTPException(status_code=401, detail="Invalid X-VitalX-Token header.")
+    
+    return {
+        "received": {
+            "device_name": payload.device_name,
+            "source": payload.source,
+            "biometrics_count": len(payload.biometrics) if payload.biometrics else 0,
+            "weights_count": len(payload.weights),
+            "nutrition_count": len(payload.nutrition),
+            "cardio_count": len(payload.cardio),
+            "hevy_sessions_count": len(payload.hevy_sessions),
+            "hevy_sessions": [
+                {
+                    "title": s.title,
+                    "started_at": s.started_at.isoformat(),
+                    "ended_at": s.ended_at.isoformat(),
+                    "workout_url": s.workout_url,
+                    "record_id": s.record_id,
+                }
+                for s in payload.hevy_sessions
+            ] if payload.hevy_sessions else [],
+            "origins": payload.origins,
+        }
+    }
+
+
 @router.post("")
 async def receive_mobile_sync(
     payload: MobileSyncPayload,
