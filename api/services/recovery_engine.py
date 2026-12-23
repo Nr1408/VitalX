@@ -80,6 +80,9 @@ def _compute_day_score(
     if len(available_components) >= 1:
         total_weight = sum(weight for _, weight in available_components)
         total_score = int(round(sum(value * weight for value, weight in available_components) / total_weight))
+        # Ensure score is at least 1 if we have any components (avoid 0 when data exists)
+        if total_score == 0 and len(available_components) > 0:
+            total_score = max(1, int(round(min(value for value, _ in available_components))))
     else:
         total_score = None
 
