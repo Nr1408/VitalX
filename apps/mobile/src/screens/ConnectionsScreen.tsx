@@ -62,24 +62,55 @@ export function ConnectionsScreen({ settings, onSettingsChange, onRefresh }: Con
 
   const handleHealthConnectSync = async () => {
     setBusy(true);
-    setMessage('Requesting Health Connect permissions...');
+    setMessage('Checking Health Connect availability...');
+    
     try {
-      // Check availability first
-      const hc = await checkHealthConnectAvailability();
+      // Check availability first with extra safety
+      let hc;
+      try {
+        hc = await checkHealthConnectAvailability();
+      } catch (availErr: any) {
+        setMessage(`Health Connect check failed: ${availErr?.message || 'Unknown error'}. This app requires Android with Health Connect installed.`);
+        setBusy(false);
+        return;
+      }
+      
       if (!hc.available) {
         setMessage(`Health Connect unavailable: ${hc.reason}`);
         setBusy(false);
         return;
       }
 
-      setMessage('Syncing Health Connect...');
-      const summary = await runAllSourcesSync('manual', true);
+      setMessage('Requesting Health Connect permissions...');
+      
+      // Run sync with comprehensive error handling
+      let summary;
+      try {
+        summary = await runAllSourcesSync('manual', true);
+      } catch (syncErr: any) {
+        const errorMsg = syncErr?.message || 'Unknown sync error';
+        console.error('Health Connect sync error:', syncErr);
+        
+        // Provide helpful error message
+        if (errorMsg.includes('permission')) {
+          setMessage(`Permission error: ${errorMsg}\n\nManual steps:\n1. Open Health Connect app\n2. Go to "App permissions"\n3. Find "VitalX Mobile"\n4. Enable all data types`);
+        } else if (errorMsg.includes('unavailable') || errorMsg.includes('not available')) {
+          setMessage(`${errorMsg}\n\nMake sure:\n• Health Connect app is installed\n• You're using a native build (not Expo Go)\n• Your Android version supports Health Connect`);
+        } else {
+          setMessage(`Sync failed: ${errorMsg}`);
+        }
+        setBusy(false);
+        return;
+      }
+      
       setLastSync(summary);
       setMessage(summary);
       onRefresh();
     } catch (err: any) {
-      setMessage(`Sync failed: ${err.message}`);
-      console.error('Health Connect sync error:', err);
+      // Final catch-all for any unexpected errors
+      const errorMsg = err?.message || err?.toString() || 'Unknown error occurred';
+      setMessage(`Unexpected error: ${errorMsg}`);
+      console.error('Health Connect unexpected error:', err);
     } finally {
       setBusy(false);
     }

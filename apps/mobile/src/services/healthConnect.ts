@@ -80,16 +80,28 @@ export function extractHevyLink(notes?: string): string | undefined {
 
 export async function readRecentHealthConnectData(days = 7, requestPermissions = false): Promise<HealthConnectSnapshot> {
   const hc = await loadHealthConnect();
-  if (!hc || !(await hc.initialize())) throw new Error('Health Connect is unavailable on this device.');
+  if (!hc) throw new Error('Health Connect library not available. This requires a native Android build (not Expo Go).');
+
+  let initialized = false;
+  try {
+    initialized = await hc.initialize();
+  } catch (err: any) {
+    console.error('[HealthConnect] Initialize failed:', err);
+    throw new Error(`Health Connect initialization failed: ${err?.message || 'Unknown error'}. Make sure Health Connect app is installed and up to date.`);
+  }
+
+  if (!initialized) {
+    throw new Error('Health Connect is not available on this device. Install the Health Connect app from Play Store.');
+  }
 
   if (requestPermissions) {
     console.log('[HealthConnect] Requesting permissions for', READ_TYPES.length, 'data types');
     try {
-      await hc.requestPermission(READ_TYPES.map(recordType => ({ accessType: 'read' as const, recordType })));
-      console.log('[HealthConnect] Permission request completed');
+      const permissionResult = await hc.requestPermission(READ_TYPES.map(recordType => ({ accessType: 'read' as const, recordType })));
+      console.log('[HealthConnect] Permission request completed:', permissionResult);
     } catch (err: any) {
       console.error('[HealthConnect] Permission request failed:', err);
-      throw new Error(`Permission request failed: ${err?.message || 'Unknown error'}. Please grant permissions manually in Health Connect app.`);
+      throw new Error(`Permission request failed: ${err?.message || 'Unknown error'}. Please grant permissions manually:\n1. Open Health Connect app\n2. Tap "App permissions"\n3. Find "VitalX Mobile"\n4. Enable all data types`);
     }
     // This permission is optional and is available only on supported Android versions.
     try {
@@ -106,7 +118,7 @@ export async function readRecentHealthConnectData(days = 7, requestPermissions =
 
   if (!READ_TYPES.some(t => allowed.has(t))) {
     console.error('[HealthConnect] No permissions granted. Allowed set:', Array.from(allowed));
-    throw new Error('No Health Connect permissions granted. Please:\n1. Open Health Connect app\n2. Go to App permissions\n3. Find VitalX Mobile\n4. Enable all data types');
+    throw new Error(`No Health Connect permissions granted. ${granted.length === 0 ? 'No permissions found.' : `Found ${granted.length} permissions but none for reading data.`}\n\nPlease grant permissions:\n1. Open Health Connect app\n2. Go to "App permissions"\n3. Find "VitalX Mobile"\n4. Enable all data types (Sleep, Steps, Heart Rate, Weight, etc.)`);
   }
   const end = new Date();
   const timeRangeFilter = {
