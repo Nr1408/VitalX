@@ -261,17 +261,6 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
               >
                 Save
               </button>
-              <button onClick={() => runAction('hevy-sync', api.syncHevy)} disabled={busy === 'hevy-sync'} className="vx-btn-primary shrink-0 text-xs">
-                <RefreshCw className="h-3.5 w-3.5" /> Sync
-              </button>
-              <button 
-                onClick={() => runAction('hevy-force-sync', () => api.syncHevy(true))} 
-                disabled={busy === 'hevy-force-sync'} 
-                className="vx-btn-secondary shrink-0 text-xs border-amberWarn/30 text-amberWarn hover:bg-amberWarn/10"
-                title="Delete all Hevy workouts and re-import from scratch. Fixes timezone and data issues."
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Force Re-Sync
-              </button>
               <button 
                 onClick={() => runAction('hevy-fix-volumes', api.fixWorkoutVolumes)} 
                 disabled={busy === 'hevy-fix-volumes'} 
