@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from api.config import settings
 from api.connectors.hevy import sync_hevy_workouts
+from api.connectors.hevy_shared import backfill_hevy_links
 from api.database import SessionLocal
 from api.models import ConnectorConfig, RecoveryAnalysis, SyncLog
 from api.services.ai_coach import generate_recovery_insight
@@ -95,7 +96,11 @@ async def run_full_cloud_sync(db: Session, trigger_label: str = "manual", auto_a
             results["hevy"] = {"ok": False, "message": str(exc)}
             db.add(SyncLog(source="hevy", action=f"auto_sync:{trigger_label}", status="error", records_processed=0, message=str(exc)))
     else:
-        results["hevy"] = {"ok": False, "skipped": True, "message": "Hevy API key not configured (using CSV or demo)."}
+        link_stats = backfill_hevy_links(db)
+        if link_stats["updated"] > 0:
+            results["hevy"] = {"ok": True, "message": f"Backfilled {link_stats['updated']} Hevy shared workout(s)."}
+        else:
+            results["hevy"] = {"ok": False, "skipped": True, "message": "Hevy API key not configured (using Health Connect links / CSV)."}
 
     # Optionally refresh AI Recovery Analysis with all 5 sources
     if auto_analyze:

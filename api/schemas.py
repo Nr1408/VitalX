@@ -165,7 +165,7 @@ class MobileSyncPayload(BaseModel):
     weights: list[MobileWeightItem] = Field(default_factory=list)
     nutrition: list[MobileNutritionItem] = Field(default_factory=list)
     cardio: list[MobileCardioItem] = Field(default_factory=list)
-    hevy_sessions: list[MobileHevySession] = Field(default_factory=list, max_length=200)
+    hevy_sessions: list[MobileHevySession] = Field(default_factory=list, max_length=2000)
     origins: list[str] = Field(default_factory=list, max_length=100)
 
 

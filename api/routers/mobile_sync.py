@@ -13,7 +13,7 @@ from api.config import settings
 from api.connectors.cardio import upsert_cardio_activity
 from api.connectors.hevy_shared import import_pending_hevy_links, ingest_hevy_sessions
 from api.connectors.huawei_health import upsert_daily_biometrics
-from api.connectors.myfitnesspal import upsert_nutrition_entry
+from api.connectors.myfitnesspal import canonical_meal_name, deduplicate_nutrition_entries, upsert_nutrition_entry
 from api.connectors.weight_tracker import _upsert_weight
 from api.database import get_db
 from api.models import ConnectorConfig, SyncLog
@@ -156,16 +156,17 @@ async def receive_mobile_sync(
     n_processed = 0
     n_created = 0
     for n in payload.nutrition:
-        meal_key = hashlib.sha256(n.meal_name.strip().lower().encode()).hexdigest()[:24]
+        canon_meal = canonical_meal_name(n.meal_name)
+        meal_key = hashlib.sha256(canon_meal.lower().encode()).hexdigest()[:24]
         external_key = (
-            f"hc-mfp:{n.day.isoformat()}:{n.meal_name.strip().lower()}"
-            if n.source == "myfitnesspal" and len(n.meal_name) <= 120
+            f"hc-mfp:{n.day.isoformat()}:{canon_meal.lower()}"
+            if n.source == "myfitnesspal" and len(canon_meal) <= 120
             else f"hc:{n.source[:48]}:{n.day.isoformat()}:{meal_key}"
         )
         is_new = upsert_nutrition_entry(
             db=db,
             day=n.day,
-            meal_name=n.meal_name,
+            meal_name=canon_meal,
             calories=n.calories,
             protein_g=n.protein_g,
             carbs_g=n.carbs_g,
@@ -181,6 +182,7 @@ async def receive_mobile_sync(
         if is_new:
             n_created += 1
     db.commit()
+    deduplicate_nutrition_entries(db)
 
     c_processed = 0
     c_created = 0

@@ -15,7 +15,7 @@ import {
 import { Capacitor } from '@capacitor/core';
 import { api } from '../api';
 import type { ConnectorInfo, MobilePairingInfo, SyncLog, SyncSchedule } from '../types';
-import { healthConnectSync } from '../services/healthConnectSync';
+import { healthConnectSync, type SyncStatus } from '../services/healthConnectSync';
 
 interface Props {
   hasDemo: boolean;
@@ -37,6 +37,7 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
   const [busy, setBusy] = useState<string | null>(null);
   const [isNative, setIsNative] = useState(false);
   const [hcConfigured, setHcConfigured] = useState(false);
+  const [hcStatus, setHcStatus] = useState<SyncStatus>(healthConnectSync.getStatus());
 
   const [hevyKey, setHevyKey] = useState('');
   const [aiProvider, setAiProvider] = useState('builtin');
@@ -58,8 +59,9 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
     if (aiCfg?.provider) setAiProvider(aiCfg.provider);
     if (aiCfg?.gemini_model) setAiModel(aiCfg.gemini_model);
     
-    // Check if Health Connect is configured
+    // Check if Health Connect is configured & permissions granted
     if (Capacitor.isNativePlatform()) {
+      await healthConnectSync.refreshStatus();
       const configured = await healthConnectSync.isHealthConnectConfigured();
       setHcConfigured(configured);
     }
@@ -67,7 +69,9 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
 
   useEffect(() => {
     setIsNative(Capacitor.isNativePlatform());
+    const unsub = healthConnectSync.subscribe(setHcStatus);
     load();
+    return unsub;
   }, []);
 
   const flash = (msg: string) => {
@@ -149,41 +153,55 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-white">Google Health Connect</h3>
-                  <p className="text-xs text-slate-400">Auto-sync health data in background every 12 hours</p>
+                  <p className="text-xs text-slate-400">
+                    Auto-syncs Hevy, Cardio, Gadgetbridge, OpenScale & MyFitnessPal
+                  </p>
                 </div>
               </div>
               <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                hcConfigured 
-                  ? 'border-pulse/30 bg-pulse/15 text-pulse' 
+                hcConfigured && hcStatus.permissionsGranted
+                  ? 'border-pulse/30 bg-pulse/15 text-pulse'
                   : 'border-amberWarn/30 bg-amberWarn/15 text-amberWarn'
               }`}>
-                {hcConfigured ? 'Active' : 'Setup'}
+                {hcConfigured && hcStatus.permissionsGranted
+                  ? `${hcStatus.grantedCount}/${hcStatus.totalCount} Granted`
+                  : 'Setup Needed'}
               </span>
             </div>
-            
-            {!hcConfigured ? (
+
+            {!hcConfigured || !hcStatus.permissionsGranted ? (
               <div className="space-y-3">
                 <div className="rounded-xl border border-amberWarn/25 bg-amberWarn/5 p-3 text-xs text-slate-300">
-                  Connect your health data from: Hevy, Cardio apps, Gadgetbridge (watches), OpenScale, MyFitnessPal
+                  Grant Health Connect read access for: Hevy workouts, Cardio sessions, Gadgetbridge (sleep, steps, HR), OpenScale (weight), and MyFitnessPal (nutrition).
                 </div>
+                {hcStatus.error && (
+                  <div className="rounded-xl border border-roseAlert/30 bg-roseAlert/10 p-3 text-xs text-roseAlert">
+                    {hcStatus.error}
+                  </div>
+                )}
                 <button
                   onClick={async () => {
                     setBusy('health-connect-setup');
                     try {
-                      // Always use the production Vercel API URL
                       const apiUrl = 'https://vital-x-xi.vercel.app';
-                      const token = mobileInfo?.sync_token || '';
-                      
+                      let token = mobileInfo?.sync_token || '';
+                      if (!token) {
+                        const freshInfo = await api.getMobileInfo();
+                        setMobileInfo(freshInfo);
+                        token = freshInfo.sync_token || '';
+                      }
+
                       if (!token) {
                         flash('Could not load sync token from API');
                         return;
                       }
-                      
-                      await healthConnectSync.setupSync(apiUrl, token);
-                      flash('Health Connect configured! Background sync enabled.');
-                      await load();
+
+                      const result = await healthConnectSync.setupSync(apiUrl, token);
+                      flash(result.message || 'Health Connect configured and synced!');
+                      await Promise.all([load(), onRefresh()]);
                     } catch (err: any) {
                       flash(`Setup failed: ${err.message}`);
+                      await load();
                     } finally {
                       setBusy(null);
                     }
@@ -191,21 +209,42 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
                   disabled={busy === 'health-connect-setup'}
                   className="vx-btn-primary w-full text-sm"
                 >
-                  <Settings className="h-4 w-4" /> {busy === 'health-connect-setup' ? 'Setting up...' : 'Setup Health Connect'}
+                  <Settings className="h-4 w-4" />{' '}
+                  {busy === 'health-connect-setup' ? 'Requesting & Syncing...' : 'Grant Health Connect & Sync'}
+                </button>
+                <button
+                  onClick={async () => {
+                    try {
+                      await healthConnectSync.openSettings();
+                    } catch (err: any) {
+                      flash(`Could not open Health Connect: ${err.message}`);
+                    }
+                  }}
+                  className="vx-btn-secondary w-full text-xs"
+                >
+                  Open Health Connect Permissions
                 </button>
               </div>
             ) : (
               <div className="space-y-3">
                 <div className="rounded-xl border border-pulse/25 bg-pulse/5 p-3 text-xs text-slate-300">
-                  ✓ Background sync active — Automatically syncs steps, heart rate, sleep, weight, workouts, and nutrition every 12 hours
+                  ✓ Health Connect active ({hcStatus.grantedCount}/{hcStatus.totalCount} permissions) — Background sync runs every 12 hours.
+                  {hcStatus.lastMessage && (
+                    <div className="mt-1 text-slate-400">{hcStatus.lastMessage}</div>
+                  )}
                 </div>
+                {hcStatus.error && (
+                  <div className="rounded-xl border border-roseAlert/30 bg-roseAlert/10 p-3 text-xs text-roseAlert">
+                    {hcStatus.error}
+                  </div>
+                )}
                 <button
                   onClick={async () => {
                     setBusy('health-connect-sync');
                     try {
-                      await healthConnectSync.manualSync();
-                      flash('Manual sync completed!');
-                      await onRefresh();
+                      const result = await healthConnectSync.manualSync();
+                      flash(result.message || 'Sync completed!');
+                      await Promise.all([load(), onRefresh()]);
                     } catch (err: any) {
                       flash(`Sync failed: ${err.message}`);
                     } finally {
@@ -213,10 +252,34 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
                     }
                   }}
                   disabled={busy === 'health-connect-sync'}
-                  className="vx-btn-secondary w-full text-sm"
+                  className="vx-btn-primary w-full text-sm"
                 >
-                  <RefreshCw className="h-4 w-4" /> {busy === 'health-connect-sync' ? 'Syncing...' : 'Sync Now'}
+                  <RefreshCw className="h-4 w-4" />{' '}
+                  {busy === 'health-connect-sync' ? 'Syncing...' : 'Sync Now'}
                 </button>
+                {!hcStatus.allPermissionsGranted && (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={async () => {
+                        try {
+                          await healthConnectSync.requestPermissions();
+                          await load();
+                        } catch (err: any) {
+                          flash(`Permission request failed: ${err.message}`);
+                        }
+                      }}
+                      className="vx-btn-secondary flex-1 text-xs"
+                    >
+                      Grant Missing Permissions
+                    </button>
+                    <button
+                      onClick={() => healthConnectSync.openSettings()}
+                      className="vx-btn-secondary flex-1 text-xs"
+                    >
+                      Open Health Connect
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

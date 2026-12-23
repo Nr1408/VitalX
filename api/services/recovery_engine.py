@@ -22,7 +22,8 @@ def _daily_training_loads(db: Session, start_day: date, end_day: date) -> dict[d
     for w in workouts:
         d = w.started_at.date()
         if start_day <= d <= end_day:
-            s_load = w.duration_minutes * _clamp(w.avg_rpe, 0.0, 10.0) if w.avg_rpe is not None else 0.0
+            rpe = _clamp(w.avg_rpe, 0.0, 10.0) if w.avg_rpe is not None else 7.0
+            s_load = w.duration_minutes * rpe if w.duration_minutes and w.duration_minutes > 0 else 0.0
             loads[d]["strength_load"] += round(s_load, 1)
             loads[d]["volume_kg"] += w.total_volume_kg
             loads[d]["total_load"] += round(s_load, 1)
@@ -188,25 +189,23 @@ def _compute_day_score(
             load_comp = max(20.0, 60.0 - ((acwr - 1.5) / 0.5) * 40.0)
         load_comp = round(load_comp, 1)
 
-    # Calculate weighted score with available components
-    # Adjust weights dynamically based on what's available
+    # Calculate weighted score with available components.
+    # Require at least one physiological recovery signal (Sleep, RHR, or HRV) so
+    # training load (ACWR) alone cannot produce an inflated readiness score.
+    has_physio = (sleep_comp is not None) or (rhr_component is not None)
     weighted_components = []
     if sleep_comp is not None:
-        weighted_components.append((sleep_comp, 0.25))
+        weighted_components.append((sleep_comp, 0.35))
     if rhr_component is not None:
-        weighted_components.append((rhr_component, 0.75))  # Combined HRV+RHR weight
+        weighted_components.append((rhr_component, 0.45))
     if load_comp is not None:
-        # Training load is supplementary - add 10% if available, reweight others proportionally
-        total_base_weight = sum(w for _, w in weighted_components)
-        weighted_components = [(score, weight * 0.9 / total_base_weight) for score, weight in weighted_components]
-        weighted_components.append((load_comp, 0.1))
-    
+        weighted_components.append((load_comp, 0.20))
+
     score_coverage = round(sum(weight for _, weight in weighted_components) * 100)
-    
-    if len(weighted_components) >= 1:
+
+    if has_physio and weighted_components:
         total_weight = sum(weight for _, weight in weighted_components)
         total_score = int(round(sum(value * weight for value, weight in weighted_components) / total_weight))
-        # Ensure score is at least 1 if we have any components
         total_score = max(1, min(100, total_score))
     else:
         total_score = None
@@ -215,7 +214,7 @@ def _compute_day_score(
     if total_score is None:
         status = "unknown"
         headline = "Need More Data"
-        advice = "At least one recovery signal is needed. Sync sleep, heart rate, and training data for accurate readiness."
+        advice = "At least one physiological recovery signal (sleep, resting HR, or HRV) is needed for readiness."
     elif total_score >= 80:
         status = "optimal"
         headline = "High Readiness"
@@ -241,7 +240,8 @@ def _compute_day_score(
         "score_coverage": score_coverage,
         "score_method": (
             "Research-backed readiness formula based on WHOOP, Oura, and sports science literature. "
-            "Weights: HRV 40%, RHR 35%, Sleep 25%, Training Load 10% (supplementary). "
+            "Weights: Cardiovascular Recovery (HRV & RHR) 45%, Sleep Duration 35%, Training Load Balance (ACWR) 20%. "
+            "Requires at least one physiological signal (sleep, RHR, or HRV). "
             "HRV scored by deviation from personal baseline (>15% above = excellent, ±5% = normal, >15% below = poor). "
             "RHR scored inversely (lower = better recovery). Sleep scored by hours (8h+ = optimal, 6-7h = moderate, <6h = insufficient). "
             "Training load uses Acute:Chronic Workload Ratio (ACWR): 0.8-1.3 = sweet spot per Gabbett 2016, "
@@ -306,7 +306,12 @@ def build_recovery_timeseries(db: Session, days: int = 30) -> list[dict[str, Any
 def build_snapshot(db: Session) -> dict[str, Any]:
     bios = db.query(DailyBiometric).order_by(DailyBiometric.day.asc()).all()
     latest_bio = bios[-1] if bios else None
-    today_ref = latest_bio.day if latest_bio else date.today()
+    recovery_bios = [
+        b for b in bios
+        if b.sleep_hours is not None or b.resting_hr is not None or b.hrv_ms is not None
+    ]
+    recovery_bio = recovery_bios[-1] if recovery_bios else latest_bio
+    today_ref = recovery_bio.day if recovery_bio else (latest_bio.day if latest_bio else date.today())
 
     loads = _daily_training_loads(db, today_ref - timedelta(days=35), today_ref)
     acute = round(sum(loads[today_ref - timedelta(days=i)]["total_load"] for i in range(0, 7)) / 7.0, 1)
@@ -328,7 +333,7 @@ def build_snapshot(db: Session) -> dict[str, Any]:
     hrv_base = round(sum(hrv_vals) / len(hrv_vals), 1) if len(hrv_vals) >= 3 else None
     steps_avg_7d = int(round(sum(step_vals) / len(step_vals))) if step_vals else None
 
-    score_info = _compute_day_score(latest_bio, rhr_base, hrv_base, _training_acwr(loads, today_ref))
+    score_info = _compute_day_score(recovery_bio, rhr_base, hrv_base, _training_acwr(loads, today_ref))
 
     weights = db.query(BodyMetric).order_by(BodyMetric.measured_at.asc()).all()
     latest_weight = weights[-1].weight_kg if weights else None
@@ -366,12 +371,12 @@ def build_snapshot(db: Session) -> dict[str, Any]:
     return {
         "reference_day": today_ref.isoformat(),
         **score_info,
-        "sleep_hours_latest": latest_bio.sleep_hours if latest_bio else None,
-        "sleep_score_latest": latest_bio.sleep_score if latest_bio else None,
+        "sleep_hours_latest": recovery_bio.sleep_hours if recovery_bio else None,
+        "sleep_score_latest": recovery_bio.sleep_score if recovery_bio else None,
         "sleep_baseline": sleep_base,
-        "rhr_latest": latest_bio.resting_hr if latest_bio else None,
+        "rhr_latest": recovery_bio.resting_hr if recovery_bio else None,
         "rhr_baseline": rhr_base,
-        "hrv_latest": latest_bio.hrv_ms if latest_bio else None,
+        "hrv_latest": recovery_bio.hrv_ms if recovery_bio else None,
         "hrv_baseline": hrv_base,
         "steps_latest": latest_bio.steps if latest_bio else None,
         "steps_avg_7d": steps_avg_7d,

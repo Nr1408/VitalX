@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import re
+import json
 import os
+import re
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import httpx
 from sqlalchemy.orm import Session
 
 from api.connectors.hevy import (
@@ -25,6 +27,9 @@ _IMPORT_LOCK = threading.Lock()
 _WEIGHT_REPS = re.compile(r"^([\d,.]+)\s*(kg|lbs?|kilograms?|pounds?)\s*[x×]\s*(\d+)\s*reps?\b", re.I)
 _REPS = re.compile(r"^(\d+)\s*reps?\b", re.I)
 _RPE = re.compile(r"@\s*(\d+(?:\.\d+)?)\s*rpe\b", re.I)
+_NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
+_DESC_VOL_RE = re.compile(r"([\d,.]+)\s*(kg|lbs?)\b", re.I)
+_DESC_SETS_RE = re.compile(r"(\d+)\s*sets?\b", re.I)
 
 
 def parse_shared_rows(exercises: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -61,6 +66,55 @@ def parse_shared_rows(exercises: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not sets:
         raise ValueError("No readable sets were found on the shared page.")
     return sets
+
+
+def read_shared_workout_summary(
+    url: str,
+    expected_title: str,
+    http_client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    """Read summary volume and set count from a public Hevy share page's SSR metadata."""
+    canonical = extract_hevy_workout_url(url)
+    if not canonical or canonical != url:
+        raise ValueError("Invalid Hevy workout link.")
+
+    requester = http_client.get if http_client is not None else httpx.get
+    resp = requester(
+        canonical,
+        follow_redirects=True,
+        timeout=15.0,
+        headers={"User-Agent": "Mozilla/5.0"},
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"The shared workout page returned HTTP {resp.status_code}.")
+
+    match = _NEXT_DATA_RE.search(resp.text)
+    if not match:
+        raise ValueError("The shared workout page did not include metadata.")
+
+    payload = json.loads(match.group(1))
+    metadata = payload.get("props", {}).get("pageProps", {}).get("metadata", {}) or {}
+    page_title = str(metadata.get("title") or "").partition(" | ")[2].strip()
+    if page_title and expected_title and page_title.casefold() != expected_title.strip().casefold():
+        raise ValueError("The shared workout title does not match the Health Connect session.")
+
+    desc = str(metadata.get("description") or "")
+    vol_match = _DESC_VOL_RE.search(desc)
+    sets_match = _DESC_SETS_RE.search(desc)
+    if not vol_match and not sets_match:
+        raise ValueError("No volume or set metadata found on the shared workout page.")
+
+    volume_kg = 0.0
+    if vol_match:
+        volume_kg = float(vol_match.group(1).replace(",", ""))
+        if vol_match.group(2).lower().startswith("lb"):
+            volume_kg *= 0.45359237
+
+    total_sets = int(sets_match.group(1)) if sets_match else 0
+    return {
+        "total_volume_kg": round(volume_kg, 1),
+        "total_sets": total_sets,
+    }
 
 
 def read_shared_workout(url: str, expected_title: str) -> list[dict[str, Any]]:
@@ -148,52 +202,103 @@ def ingest_hevy_sessions(db: Session, sessions: list[MobileHevySession]) -> tupl
             created += 1
         elif link and not extract_hevy_workout_url(workout.notes):
             workout.notes = f"{workout.notes}\n{link}" if workout.notes else link
-        if link and not workout.total_sets:
+        if link and (not workout.total_sets or workout.total_volume_kg <= 0):
             pending.append(workout.id)
     db.commit()
     return {"processed": len(sessions), "created": created}, list(dict.fromkeys(pending))
 
 
-def import_pending_hevy_links(workout_ids: list[int]) -> None:
+def import_pending_hevy_links(workout_ids: list[int], ignore_cooldown: bool = False) -> dict[str, int]:
     # A later sync retries work left behind by a running import.
     if not _IMPORT_LOCK.acquire(blocking=False):
-        return
+        return {"processed": 0, "updated": 0}
+    processed = 0
+    updated = 0
     try:
-        for workout_id in workout_ids:
-            db = SessionLocal()
-            action = "hevy_link:" + str(workout_id)
-            try:
-                workout = db.get(Workout, workout_id)
-                link = extract_hevy_workout_url(workout.notes if workout else None)
-                if not workout or workout.total_sets or not link:
-                    continue
-                action = "hevy_link:" + link.rsplit("/", 1)[-1]
-                recent_error = db.query(SyncLog).filter(
-                    SyncLog.action == action, SyncLog.status == "error",
-                    SyncLog.created_at >= datetime.now(timezone.utc) - timedelta(minutes=15),
-                ).first()
-                if recent_error:
-                    continue
-                # Release the database transaction while the page loads.
-                key, title, notes = workout.external_id, workout.title, workout.notes
-                started, ended = workout.started_at, workout.ended_at
-                db.close()
-                sets = read_shared_workout(link, title)
-                if started.tzinfo is None:
-                    started = started.replace(tzinfo=timezone.utc)
-                if ended and ended.tzinfo is None:
-                    ended = ended.replace(tzinfo=timezone.utc)
-                _upsert_workout(db, key, title, started, ended, notes, sets, source="hevy")
-                db.add(SyncLog(source="hevy", action=action, status="success",
-                               records_processed=1, message=f"Imported shared workout: {title}"))
-                db.commit()
-            except Exception as exc:
-                db.rollback()
-                db.add(SyncLog(source="hevy", action=action,
-                               status="error", records_processed=0,
-                               message=f"Hevy shared workout {workout_id}: {str(exc)[:350]}"))
-                db.commit()
-            finally:
-                db.close()
+        with httpx.Client(follow_redirects=True, timeout=15.0, headers={"User-Agent": "Mozilla/5.0"}) as http_client:
+            for workout_id in workout_ids:
+                db = SessionLocal()
+                action = "hevy_link:" + str(workout_id)
+                try:
+                    workout = db.get(Workout, workout_id)
+                    link = extract_hevy_workout_url(workout.notes if workout else None)
+                    if not workout or not link:
+                        continue
+                    if workout.sets and workout.total_volume_kg > 0:
+                        continue
+                    action = "hevy_link:" + link.rsplit("/", 1)[-1]
+                    if not ignore_cooldown:
+                        recent_error = db.query(SyncLog).filter(
+                            SyncLog.action == action, SyncLog.status == "error",
+                            SyncLog.created_at >= datetime.now(timezone.utc) - timedelta(minutes=15),
+                        ).first()
+                        if recent_error and "Hevy link importer" not in (recent_error.message or "") and "Chromium" not in (recent_error.message or ""):
+                            continue
+                    # Release the database transaction while the page loads.
+                    key, title, notes = workout.external_id, workout.title, workout.notes
+                    started, ended = workout.started_at, workout.ended_at
+                    already_has_summary = bool(workout.total_sets and workout.total_volume_kg > 0)
+                    db.close()
+
+                    processed += 1
+                    try:
+                        sets = read_shared_workout(link, title)
+                        if started.tzinfo is None:
+                            started = started.replace(tzinfo=timezone.utc)
+                        if ended and ended.tzinfo is None:
+                            ended = ended.replace(tzinfo=timezone.utc)
+                        _upsert_workout(db, key, title, started, ended, notes, sets, source="hevy")
+                        db.add(SyncLog(source="hevy", action=action, status="success",
+                                       records_processed=1, message=f"Imported shared workout: {title}"))
+                        db.commit()
+                        updated += 1
+                    except ValueError as render_exc:
+                        msg = str(render_exc)
+                        if "Hevy link importer" not in msg and "Chromium" not in msg:
+                            raise
+                        if already_has_summary:
+                            continue
+                        summary = read_shared_workout_summary(link, title, http_client=http_client)
+                        w = db.get(Workout, workout_id)
+                        if w:
+                            w.total_volume_kg = summary["total_volume_kg"]
+                            w.total_sets = summary["total_sets"]
+                            db.add(SyncLog(
+                                source="hevy",
+                                action=action,
+                                status="success",
+                                records_processed=1,
+                                message=(
+                                    f"Imported shared workout summary: {title} "
+                                    f"({summary['total_volume_kg']} kg, {summary['total_sets']} sets)"
+                                ),
+                            ))
+                            db.commit()
+                            updated += 1
+                except Exception as exc:
+                    db.rollback()
+                    db.add(SyncLog(source="hevy", action=action,
+                                   status="error", records_processed=0,
+                                   message=f"Hevy shared workout {workout_id}: {str(exc)[:350]}"))
+                    db.commit()
+                finally:
+                    db.close()
     finally:
         _IMPORT_LOCK.release()
+    return {"processed": processed, "updated": updated}
+
+
+def backfill_hevy_links(db: Session) -> dict[str, int]:
+    """Backfill volume/sets for existing Hevy workouts that have a shared URL in notes."""
+    candidates = db.query(Workout).filter(
+        Workout.source == "hevy",
+        Workout.notes.isnot(None),
+    ).all()
+    ids = [
+        w.id
+        for w in candidates
+        if extract_hevy_workout_url(w.notes) and (not w.sets or w.total_volume_kg <= 0 or w.total_sets <= 0)
+    ]
+    if not ids:
+        return {"processed": 0, "updated": 0}
+    return import_pending_hevy_links(ids, ignore_cooldown=True)

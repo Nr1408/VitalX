@@ -112,9 +112,9 @@ export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavi
   ];
 
   const componentBars = [
-    { label: 'Sleep Duration', val: s.sleep_component, color: 'bg-cyanGlow', weight: '40%' },
-    { label: 'Resting HR & HRV', val: s.rhr_component, color: 'bg-pulse', weight: '30%' },
-    { label: 'Load Balance (ACWR)', val: s.load_component, color: 'bg-violetLift', weight: '30%' },
+    { label: 'Sleep Duration', val: s.sleep_component, color: 'bg-cyanGlow', weight: '35%' },
+    { label: 'Resting HR & HRV', val: s.rhr_component, color: 'bg-pulse', weight: '45%' },
+    { label: 'Load Balance (ACWR)', val: s.load_component, color: 'bg-violetLift', weight: '20%' },
   ];
 
   return (

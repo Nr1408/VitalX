@@ -11,6 +11,10 @@ apps/mobile/android/app/build
 apps/mobile/android/.gradle
 apps/mobile/node_modules
 apps/api/web
+web/android/app/build
+web/android/.gradle
+web/node_modules
+web/dist
 artifacts
 dist
 .vercel

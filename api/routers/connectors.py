@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from api.config import settings
 from api.connectors.hevy import import_hevy_csv, sync_hevy_workouts
+from api.connectors.hevy_shared import backfill_hevy_links
 from api.connectors.huawei_health import import_huawei_export
 from api.connectors.myfitnesspal import import_myfitnesspal_csv
 from api.connectors.weight_tracker import import_weight_file
@@ -234,12 +235,13 @@ def remove_demo(db: Session = Depends(get_db)):
 @router.post("/admin/fix-workout-volumes")
 def fix_workout_volumes(db: Session = Depends(get_db)):
     """
-    Recalculates total_volume_kg for all workouts from their sets.
-    Useful for fixing workouts that show 0kg volume despite having sets.
+    Backfills shared Hevy workout links and recalculates total_volume_kg for all workouts from their sets.
+    Useful for fixing workouts that show 0kg volume.
     """
-    from api.models import Workout, WorkoutSet
-    
-    fixed_count = 0
+    from api.models import Workout
+
+    link_stats = backfill_hevy_links(db)
+    fixed_count = link_stats["updated"]
     total_checked = 0
     details = []
     
@@ -248,6 +250,8 @@ def fix_workout_volumes(db: Session = Depends(get_db)):
     
     for workout in workouts:
         total_checked += 1
+        if not workout.sets:
+            continue
         
         # Recalculate volume from sets
         actual_volume = 0.0
@@ -289,6 +293,7 @@ def fix_workout_volumes(db: Session = Depends(get_db)):
         "ok": True,
         "checked": total_checked,
         "fixed": fixed_count,
-        "details": details[:20],  # First 20 for preview
-        "message": f"Recalculated volumes for {total_checked} workouts. Fixed {fixed_count} with incorrect values."
+        "links_updated": link_stats["updated"],
+        "details": details[:20],
+        "message": f"Checked {total_checked} workouts: updated {link_stats['updated']} from shared links and fixed {fixed_count} total.",
     }

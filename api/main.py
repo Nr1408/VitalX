@@ -10,6 +10,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from api.config import settings
+from api.connectors.hevy_shared import backfill_hevy_links
+from api.connectors.myfitnesspal import deduplicate_nutrition_entries
 from api.database import Base, SessionLocal, engine
 from api.routers import ai, connectors, dashboard, mobile_sync
 from api.seed import ensure_connectors, seed_demo_data
@@ -22,6 +24,11 @@ async def lifespan(_app: FastAPI):
     db = SessionLocal()
     try:
         ensure_connectors(db)
+        deduplicate_nutrition_entries(db)
+        try:
+            backfill_hevy_links(db)
+        except Exception:
+            pass
         if not settings.serverless and os.getenv("VITALX_SEED_DEMO", "1") == "1":
             seed_demo_data(db, force=False)
     finally:
