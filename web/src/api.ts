@@ -36,7 +36,8 @@ const API_BASE_URL = (() => {
     return 'https://vital-x-xi.vercel.app';
   }
 
-  console.log('[VitalX] Detected web browser, using relative API');
+  // For web on Vercel, also use full URL (Vercel frontend and backend are same domain)
+  console.log('[VitalX] Detected web browser, using relative API (same domain)');
   return '';
 })();
 
