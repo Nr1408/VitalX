@@ -31,6 +31,7 @@ import { BiometricsView } from './views/BiometricsView';
 import { NutritionView } from './views/NutritionView';
 import { CoachView } from './views/CoachView';
 import { ConnectionsView } from './views/ConnectionsView';
+import { HealthConnectStatus } from './components/HealthConnectStatus';
 
 const NAV = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -192,6 +193,7 @@ export default function App() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <HealthConnectStatus />
             <span className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium sm:inline-flex ${
               error
                 ? 'border-roseAlert/20 bg-roseAlert/5 text-roseAlert'
