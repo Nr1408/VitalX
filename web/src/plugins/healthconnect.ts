@@ -2,13 +2,14 @@ import { registerPlugin } from '@capacitor/core';
 
 export interface HealthConnectPlugin {
   isAvailable(): Promise<{ available: boolean; status: number }>;
-  requestPermissions(): Promise<{ granted: boolean }>;
+  requestHealthConnectPermissions(): Promise<{ granted: boolean }>;
   getLastSyncTime(): Promise<{ timestamp: number }>;
   setLastSyncTime(options: { timestamp: number }): Promise<{ success: boolean }>;
   readHealthData(options: { startTime: number; endTime: number }): Promise<HealthData>;
   setupBackgroundSync(): Promise<{ success: boolean }>;
   getApiConfig(): Promise<{ apiBaseUrl: string; apiToken: string }>;
   setApiConfig(options: { apiBaseUrl: string; apiToken: string }): Promise<{ success: boolean }>;
+  clearSyncHistory(): Promise<{ success: boolean; message: string }>;
 }
 
 export interface HealthData {
@@ -27,7 +28,7 @@ const HealthConnect = registerPlugin<HealthConnectPlugin>('HealthConnect', {
       async isAvailable() {
         return { available: false, status: 0 };
       },
-      async requestPermissions() {
+      async requestHealthConnectPermissions() {
         return { granted: false };
       },
       async getLastSyncTime() {
@@ -54,6 +55,9 @@ const HealthConnect = registerPlugin<HealthConnectPlugin>('HealthConnect', {
       },
       async setApiConfig() {
         return { success: false };
+      },
+      async clearSyncHistory() {
+        return { success: false, message: '' };
       }
     };
   }

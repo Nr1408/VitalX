@@ -55,7 +55,7 @@ class HealthConnectSyncService {
       }
 
       // Request permissions
-      const { granted } = await HealthConnect.requestPermissions();
+      const { granted } = await HealthConnect.requestHealthConnectPermissions();
       if (!granted) {
         throw new Error('Health Connect permissions not granted');
       }
@@ -86,7 +86,7 @@ class HealthConnectSyncService {
       // Trigger a manual read (the actual sync happens in background worker)
       const now = Date.now();
       const sevenDaysAgo = now - (7 * 24 * 60 * 60 * 1000);
-      
+
       await HealthConnect.readHealthData({
         startTime: sevenDaysAgo,
         endTime: now
@@ -94,16 +94,16 @@ class HealthConnectSyncService {
 
       // Update sync time
       await HealthConnect.setLastSyncTime({ timestamp: now });
-      
-      this.updateStatus({ 
-        lastSyncTime: now, 
-        syncing: false 
+
+      this.updateStatus({
+        lastSyncTime: now,
+        syncing: false
       });
     } catch (error: any) {
       console.error('Manual sync failed:', error);
-      this.updateStatus({ 
-        syncing: false, 
-        error: error.message 
+      this.updateStatus({
+        syncing: false,
+        error: error.message
       });
       throw error;
     }
@@ -116,7 +116,7 @@ class HealthConnectSyncService {
   subscribe(listener: (status: SyncStatus) => void) {
     this.listeners.push(listener);
     listener(this.status);
-    
+
     return () => {
       this.listeners = this.listeners.filter(l => l !== listener);
     };
