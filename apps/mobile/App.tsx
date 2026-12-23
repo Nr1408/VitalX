@@ -194,6 +194,7 @@ export default function App() {
         <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
           <ActivityIndicator size="large" color={colors.pulse} />
           <Text style={{ color: colors.text, marginTop: 16 }}>Loading VitalX...</Text>
+          <Text style={{ color: colors.dim, marginTop: 8, fontSize: 10 }}>Build {new Date().toISOString().slice(0,10)}</Text>
         </View>
       </SafeAreaView>
     );
@@ -208,6 +209,7 @@ export default function App() {
           <View>
             <Text style={styles.brandText}>VitalX</Text>
             <Text style={styles.tagline}>Recovery, refined</Text>
+            <Text style={{ fontSize: 8, color: colors.dim }}>v2.0-build-{new Date().toISOString().slice(0,10)}</Text>
           </View>
         </View>
         <TouchableOpacity onPress={refreshData} style={styles.iconBtn}>
