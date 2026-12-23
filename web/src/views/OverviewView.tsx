@@ -172,6 +172,11 @@ export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavi
 
           <div className="my-5">
             <RecoveryRing score={s.score} status={s.status} headline={s.headline} />
+            {s.score === 0 && (
+              <p className="mt-2 text-center text-xs text-amberWarn">
+                Score calculated as 0 — check if your biometrics are significantly below baseline.
+              </p>
+            )}
           </div>
 
           <div className="space-y-3 border-t border-borderSubtle/70 pt-4">
@@ -331,7 +336,31 @@ export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavi
                 <XAxis dataKey="label" stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} interval={period === 'daily' ? 5 : 0} />
                 <YAxis yAxisId="left" stroke="#64748b" fontSize={12} domain={[0, 100]} tickLine={false} axisLine={false} />
                 <YAxis yAxisId="right" orientation="right" stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
-                <Tooltip formatter={createChartTooltipFormatter({ score: 'points', strength_load: 'sRPE-min', cardio_load: 'min' })} />
+                <Tooltip
+                  content={({ active, payload, label }) => {
+                    if (!active || !payload?.length) return null;
+                    const data = payload[0].payload;
+                    return (
+                      <div className="rounded-xl border border-borderSubtle/80 bg-surface/95 p-3 shadow-xl backdrop-blur-sm">
+                        <p className="mb-2 text-xs font-semibold text-white">{label}</p>
+                        <div className="space-y-1 text-xs">
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="text-slate-400">Strength sRPE-min :</span>
+                            <span className="font-semibold text-violetLift">{data.strength_load?.toFixed(0) ?? 0} sRPE-min</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="text-slate-400">Cardio min :</span>
+                            <span className="font-semibold text-cyanGlow">{data.cardio_load?.toFixed(0) ?? 0} min</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-4 border-t border-borderSubtle/50 pt-1">
+                            <span className="text-slate-400">Recovery Score :</span>
+                            <span className="font-semibold text-pulse">{data.score ?? '—'} points</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }}
+                />
                 <Bar yAxisId="right" dataKey="strength_load" fill="var(--vx-chart-violet)" name="Strength sRPE-min" radius={[4, 4, 0, 0]} />
                 <Bar yAxisId="right" dataKey="cardio_load" fill="var(--vx-chart-cyan)" name="Cardio min" radius={[4, 4, 0, 0]} />
                 <Area
