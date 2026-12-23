@@ -238,8 +238,19 @@ export default function App() {
 
         <main className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 px-4 py-5 pb-28 sm:px-6 sm:py-7 sm:pb-28 lg:px-8 lg:py-8 lg:pb-10">
           {error && (
-            <div className="mb-5 rounded-xl border border-roseAlert/40 bg-roseAlert/10 p-4 text-sm text-roseAlert">
-              {error} — Make sure the VitalX API is running on port 8000.
+            <div className="mb-5 rounded-xl border border-roseAlert/40 bg-roseAlert/10 p-4">
+              <div className="text-sm text-roseAlert mb-2">
+                {error} — Make sure the VitalX API is running on port 8000.
+              </div>
+              <details className="text-xs text-slate-400 mt-2">
+                <summary className="cursor-pointer hover:text-slate-200">Debug Info</summary>
+                <div className="mt-2 space-y-1 font-mono bg-obsidian/50 p-2 rounded">
+                  <div>Protocol: {window.location.protocol}</div>
+                  <div>Href: {window.location.href}</div>
+                  <div>Origin: {window.location.origin}</div>
+                  <div>Is Capacitor: {window.location.protocol === 'capacitor:' ? 'YES' : 'NO'}</div>
+                </div>
+              </details>
             </div>
           )}
 

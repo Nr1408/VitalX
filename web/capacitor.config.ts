@@ -5,9 +5,8 @@ const config: CapacitorConfig = {
   appName: 'VitalX',
   webDir: 'dist',
   server: {
-    androidScheme: 'https',
+    // Don't use androidScheme - it changes the protocol
     cleartext: true,
-    // Disable caching to ensure fresh assets
     allowNavigation: ['*']
   },
   android: {

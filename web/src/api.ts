@@ -17,12 +17,34 @@ import type {
 } from './types';
 
 // Use production API URL for Capacitor apps, relative paths for web
-const API_BASE_URL = window.location.protocol === 'capacitor:'
-  ? 'https://vital-x-xi.vercel.app'
-  : '';
+const API_BASE_URL = (() => {
+  const protocol = window.location.protocol;
+  const href = window.location.href;
+  const hostname = window.location.hostname;
+
+  // Debug logging
+  console.log('[VitalX] Window location protocol:', protocol);
+  console.log('[VitalX] Window location href:', href);
+  console.log('[VitalX] Window location hostname:', hostname);
+
+  // Check for Capacitor - can be capacitor:// or https://localhost or http://localhost
+  if (protocol === 'capacitor:' ||
+    href.startsWith('capacitor://') ||
+    hostname === 'localhost' ||
+    href.includes('://localhost/')) {
+    console.log('[VitalX] Detected Capacitor app, using Vercel API');
+    return 'https://vital-x-xi.vercel.app';
+  }
+
+  console.log('[VitalX] Detected web browser, using relative API');
+  return '';
+})();
+
+console.log('[VitalX] API_BASE_URL set to:', API_BASE_URL);
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE_URL}${path}`;
+  console.log('[VitalX] Making request to:', url);
   const res = await fetch(url, options);
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
@@ -34,6 +56,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     } catch {
       detail = body;
     }
+    console.error('[VitalX] API Error:', detail);
     throw new Error(detail);
   }
   return res.json();
