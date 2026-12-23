@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import { Footprints, HeartPulse, Moon, Plus, Scale } from 'lucide-react';
 import { createChartTooltipFormatter } from '../components/ChartTooltip';
+import { SleepChartTooltip } from '../components/SleepChartTooltip';
 import { ChartPeriodToggle } from '../components/ChartPeriodToggle';
 import { average, groupByPeriod, type ChartPeriod } from '../chartPeriods';
 import { api } from '../api';
@@ -103,7 +104,7 @@ export const BiometricsView: React.FC<Props> = ({ biometrics, bodyMetrics, onRef
               <CartesianGrid strokeDasharray="3 3" stroke="var(--vx-chart-grid)" vertical={false} />
               <XAxis dataKey="label" stroke="#64748b" fontSize={10} interval={period === 'daily' ? 5 : 0} />
               <YAxis stroke="#64748b" fontSize={11} />
-              <Tooltip formatter={createChartTooltipFormatter({ deep_h: 'h', rem_h: 'h', light_h: 'h' })} />
+              <Tooltip content={<SleepChartTooltip />} />
               <Bar dataKey="light_h" stackId="sleep" fill="var(--vx-chart-deep)" name="Light (h)" />
               <Bar dataKey="rem_h" stackId="sleep" fill="var(--vx-chart-violet)" name="REM (h)" />
               <Bar dataKey="deep_h" stackId="sleep" fill="var(--vx-chart-cyan)" name="Deep (h)" radius={[4, 4, 0, 0]} />

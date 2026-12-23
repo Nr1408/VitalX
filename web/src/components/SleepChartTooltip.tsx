@@ -1,0 +1,71 @@
+import React from 'react';
+import type { TooltipProps } from 'recharts';
+
+type ChartValue = number | string | (number | string)[];
+type ChartName = number | string;
+
+export const SleepChartTooltip: React.FC<TooltipProps<ChartValue, ChartName>> = ({
+  active,
+  payload,
+  label,
+}) => {
+  if (!active || !payload || payload.length === 0) {
+    return null;
+  }
+
+  // Extract sleep values
+  const deepH = payload.find((p) => p.dataKey === 'deep_h')?.value as number | undefined;
+  const remH = payload.find((p) => p.dataKey === 'rem_h')?.value as number | undefined;
+  const lightH = payload.find((p) => p.dataKey === 'light_h')?.value as number | undefined;
+
+  // Calculate total
+  const total = (deepH ?? 0) + (remH ?? 0) + (lightH ?? 0);
+
+  const formatValue = (value: number | undefined) => {
+    if (value == null || !Number.isFinite(value)) return 'N/A';
+    return new Intl.NumberFormat(undefined, {
+      maximumFractionDigits: 2,
+    }).format(value);
+  };
+
+  return (
+    <div className="rounded-lg border border-slate-700 bg-slate-800/95 p-3 shadow-xl backdrop-blur-sm">
+      <p className="mb-2 text-xs font-medium text-slate-300">{label}</p>
+      <div className="space-y-1">
+        {/* Total first */}
+        <div className="flex items-center justify-between gap-4 border-b border-slate-700 pb-1">
+          <span className="text-xs font-semibold text-white">Total:</span>
+          <span className="text-xs font-semibold text-white">{formatValue(total)} h</span>
+        </div>
+        {/* Breakdown */}
+        {deepH != null && (
+          <div className="flex items-center justify-between gap-4">
+            <span className="flex items-center gap-1.5 text-xs text-slate-300">
+              <span className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: 'var(--vx-chart-cyan)' }} />
+              Deep (h):
+            </span>
+            <span className="text-xs text-white">{formatValue(deepH)} h</span>
+          </div>
+        )}
+        {remH != null && (
+          <div className="flex items-center justify-between gap-4">
+            <span className="flex items-center gap-1.5 text-xs text-slate-300">
+              <span className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: 'var(--vx-chart-violet)' }} />
+              REM (h):
+            </span>
+            <span className="text-xs text-white">{formatValue(remH)} h</span>
+          </div>
+        )}
+        {lightH != null && (
+          <div className="flex items-center justify-between gap-4">
+            <span className="flex items-center gap-1.5 text-xs text-slate-300">
+              <span className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: 'var(--vx-chart-deep)' }} />
+              Light (h):
+            </span>
+            <span className="text-xs text-white">{formatValue(lightH)} h</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
