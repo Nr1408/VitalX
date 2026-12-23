@@ -170,13 +170,18 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
                   onClick={async () => {
                     setBusy('health-connect-setup');
                     try {
-                      if (mobileInfo) {
-                        await healthConnectSync.setupSync(mobileInfo.api_url, mobileInfo.sync_token);
-                        flash('Health Connect configured! Background sync enabled.');
-                        await load();
-                      } else {
-                        flash('Could not load API configuration');
+                      // Always use the production Vercel API URL
+                      const apiUrl = 'https://vital-x-xi.vercel.app';
+                      const token = mobileInfo?.sync_token || '';
+                      
+                      if (!token) {
+                        flash('Could not load sync token from API');
+                        return;
                       }
+                      
+                      await healthConnectSync.setupSync(apiUrl, token);
+                      flash('Health Connect configured! Background sync enabled.');
+                      await load();
                     } catch (err: any) {
                       flash(`Setup failed: ${err.message}`);
                     } finally {

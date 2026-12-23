@@ -16,8 +16,14 @@ import type {
   WorkoutSummary,
 } from './types';
 
+// Use production API URL for Capacitor apps, relative paths for web
+const API_BASE_URL = window.location.protocol === 'capacitor:'
+  ? 'https://vital-x-xi.vercel.app'
+  : '';
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(path, options);
+  const url = `${API_BASE_URL}${path}`;
+  const res = await fetch(url, options);
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
     const body = await res.text();
