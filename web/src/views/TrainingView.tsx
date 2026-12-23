@@ -27,7 +27,19 @@ export const TrainingView: React.FC<Props> = ({ workouts, workoutSummary, cardio
   const [tab, setTab] = useState<'strength' | 'cardio'>('strength');
   const [period, setPeriod] = useState<ChartPeriod>('daily');
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [cardioTypeFilter, setCardioTypeFilter] = useState<string>('All');
   const bucketsToShow = period === 'daily' ? 30 : 12;
+  const totalSets = workouts.reduce((sum, w) => sum + (w.total_sets || 0), 0);
+  const avgDurationMin = workouts.length
+    ? Math.round(workouts.reduce((sum, w) => sum + (w.duration_minutes || 0), 0) / workouts.length)
+    : 0;
+  const cardioTypes = ['All', ...Array.from(new Set(cardio.map((c) => c.activity_type)))];
+  const filteredCardio = cardioTypeFilter === 'All'
+    ? cardio
+    : cardio.filter((c) => c.activity_type === cardioTypeFilter);
+  const filteredTrend = cardioTypeFilter === 'All'
+    ? (cardioSummary?.trend ?? [])
+    : (cardioSummary?.trend ?? []).filter((t) => t.type === cardioTypeFilter);
   const volumeTrend = groupByPeriod(workoutSummary?.volume_trend ?? [], period, (item) => item.date)
     .slice(-bucketsToShow)
     .map(({ key, label, items }) => ({
@@ -37,7 +49,7 @@ export const TrainingView: React.FC<Props> = ({ workouts, workoutSummary, cardio
       duration_min: items.reduce((total, item) => total + item.duration_min, 0),
       avg_rpe: average(items.map((item) => item.avg_rpe)),
     }));
-  const cardioTrend = groupByPeriod(cardioSummary?.trend ?? [], period, (item) => item.date)
+  const cardioTrend = groupByPeriod(filteredTrend, period, (item) => item.date)
     .slice(-bucketsToShow)
     .map(({ key, label, items }) => ({
       key,
@@ -76,6 +88,25 @@ export const TrainingView: React.FC<Props> = ({ workouts, workoutSummary, cardio
 
       {tab === 'strength' ? (
         <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="vx-card p-5">
+              <p className="text-xs uppercase text-slate-400">Total Tonnage</p>
+              <p className="mt-1 text-2xl font-bold text-violetLift">
+                {(workoutSummary?.total_volume_kg ?? 0).toLocaleString()} kg
+              </p>
+            </div>
+            <div className="vx-card p-5">
+              <p className="text-xs uppercase text-slate-400">Tracked Sessions</p>
+              <p className="mt-1 text-2xl font-bold text-white">{workoutSummary?.total_workouts ?? workouts.length}</p>
+            </div>
+            <div className="vx-card p-5">
+              <p className="text-xs uppercase text-slate-400">Total Sets · Avg Session</p>
+              <p className="mt-1 text-2xl font-bold text-pulse">
+                {totalSets.toLocaleString()} <span className="text-sm font-medium text-slate-400">· {avgDurationMin} min</span>
+              </p>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
             <div className="vx-card p-6 xl:col-span-7">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -259,7 +290,24 @@ export const TrainingView: React.FC<Props> = ({ workouts, workoutSummary, cardio
           </div>
 
           <div className="vx-card p-6">
-            <h3 className="mb-4 text-sm font-bold text-white">Cardio Activity Log</h3>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white">Cardio Activity Log</h3>
+              <div className="flex flex-wrap gap-1.5">
+                {cardioTypes.map((typeName) => (
+                  <button
+                    key={typeName}
+                    onClick={() => setCardioTypeFilter(typeName)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                      cardioTypeFilter === typeName
+                        ? 'border-cyanGlow/40 bg-cyanGlow/15 text-cyanGlow'
+                        : 'border-borderSubtle bg-obsidian/40 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {typeName}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-borderSubtle text-slate-500">
@@ -271,10 +319,11 @@ export const TrainingView: React.FC<Props> = ({ workouts, workoutSummary, cardio
                     <th className="pb-2.5">Time</th>
                     <th className="pb-2.5">Avg HR</th>
                     <th className="pb-2.5">Pace</th>
+                    <th className="pb-2.5">Calories</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-borderSubtle/40 text-slate-300">
-                  {cardio.map((c) => (
+                  {filteredCardio.map((c) => (
                     <tr key={c.id} className="hover:bg-obsidian/40">
                       <td className="py-2.5 font-semibold text-white">{c.name}</td>
                       <td className="py-2.5 text-cyanGlow">{c.activity_type}</td>
@@ -283,6 +332,7 @@ export const TrainingView: React.FC<Props> = ({ workouts, workoutSummary, cardio
                       <td className="py-2.5">{c.duration_minutes.toFixed(0)} min</td>
                       <td className="py-2.5">{c.avg_hr ? `${Math.round(c.avg_hr)} bpm` : '—'}</td>
                       <td className="py-2.5">{c.avg_pace_min_km ? `${c.avg_pace_min_km.toFixed(2)} /km` : '—'}</td>
+                      <td className="py-2.5">{c.calories ? `${Math.round(c.calories)} kcal` : '—'}</td>
                     </tr>
                   ))}
                 </tbody>

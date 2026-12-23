@@ -48,7 +48,7 @@ def _serialize_workout(w: Workout) -> WorkoutOut:
 @router.get("/dashboard/overview")
 async def get_dashboard_overview(db: Session = Depends(get_db)):
     snap = build_snapshot(db)
-    series = build_recovery_timeseries(db, days=365)
+    series = build_recovery_timeseries(db, days=3650)
 
     latest_analysis = db.query(RecoveryAnalysis).order_by(RecoveryAnalysis.created_at.desc()).first()
     if latest_analysis:
@@ -128,7 +128,7 @@ async def get_dashboard_overview(db: Session = Depends(get_db)):
 
 
 @router.get("/workouts", response_model=list[WorkoutOut])
-def list_workouts(limit: int = Query(default=30, le=200), db: Session = Depends(get_db)):
+def list_workouts(limit: int = Query(default=500, le=2000), db: Session = Depends(get_db)):
     rows = (
         db.query(Workout)
         .options(joinedload(Workout.sets))
@@ -202,7 +202,7 @@ def delete_workout(workout_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/cardio", response_model=list[CardioOut])
-def list_cardio(limit: int = Query(default=40, le=200), db: Session = Depends(get_db)):
+def list_cardio(limit: int = Query(default=500, le=2000), db: Session = Depends(get_db)):
     rows = (
         db.query(CardioActivity)
         .filter(CardioActivity.source != "hevy_legacy")
@@ -246,7 +246,7 @@ def cardio_summary(db: Session = Depends(get_db)):
 
 
 @router.get("/body-metrics", response_model=list[BodyMetricOut])
-def list_body_metrics(limit: int = Query(default=90, le=500), db: Session = Depends(get_db)):
+def list_body_metrics(limit: int = Query(default=1000, le=5000), db: Session = Depends(get_db)):
     rows = db.query(BodyMetric).order_by(BodyMetric.measured_at.asc()).all()
     result: list[BodyMetricOut] = []
     weights_window: list[float] = []
@@ -302,13 +302,13 @@ def log_body_metric(payload: BodyMetricCreate, db: Session = Depends(get_db)):
 
 
 @router.get("/biometrics", response_model=list[DailyBiometricOut])
-def list_biometrics(limit: int = Query(default=60, le=365), db: Session = Depends(get_db)):
+def list_biometrics(limit: int = Query(default=1000, le=5000), db: Session = Depends(get_db)):
     rows = db.query(DailyBiometric).order_by(DailyBiometric.day.desc()).limit(limit).all()
     return list(reversed(rows))
 
 
 @router.get("/nutrition", response_model=list[NutritionEntryOut])
-def list_nutrition(limit: int = Query(default=120, le=500), db: Session = Depends(get_db)):
+def list_nutrition(limit: int = Query(default=1000, le=5000), db: Session = Depends(get_db)):
     return (
         db.query(NutritionEntry)
         .order_by(NutritionEntry.day.desc(), NutritionEntry.id.asc())
@@ -356,7 +356,7 @@ def nutrition_summary(db: Session = Depends(get_db)):
         "protein_target_g": prot_target,
         "latest_day": latest_day,
         "avg_7d": avg7,
-        "daily_trend": daily_trend[-365:],
+        "daily_trend": daily_trend[-3650:],
     }
 
 

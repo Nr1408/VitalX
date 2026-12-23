@@ -191,7 +191,7 @@ def _upsert_workout(
     return existing is None
 
 
-async def sync_hevy_workouts(db: Session, api_key: str, max_pages: int = 5) -> dict[str, Any]:
+async def sync_hevy_workouts(db: Session, api_key: str, max_pages: int = 50) -> dict[str, Any]:
     if not api_key or not api_key.strip():
         raise ValueError("Hevy API key is required. Generate one at hevy.com/settings?developer (Hevy Pro).")
 

@@ -80,6 +80,7 @@ class DailyBiometricOut(BaseModel):
     day: date
     source: str
     sleep_hours: float | None = None
+    nap_minutes: float | None = None
     deep_sleep_min: float | None = None
     rem_sleep_min: float | None = None
     light_sleep_min: float | None = None
@@ -99,6 +100,7 @@ class DailyBiometricOut(BaseModel):
 class MobileBiometricItem(BaseModel):
     day: date
     sleep_hours: float | None = None
+    nap_minutes: float | None = None
     deep_sleep_min: float | None = None
     rem_sleep_min: float | None = None
     light_sleep_min: float | None = None

@@ -74,7 +74,11 @@ export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavi
     {
       label: 'Sleep Duration',
       value: s.sleep_hours_latest != null ? `${s.sleep_hours_latest.toFixed(1)}h` : '—',
-      sub: s.sleep_baseline != null ? `14d avg ${s.sleep_baseline.toFixed(1)}h • Gadgetbridge` : 'Gadgetbridge',
+      sub: [
+        s.sleep_baseline != null ? `14d avg ${s.sleep_baseline.toFixed(1)}h` : null,
+        s.nap_minutes_latest && s.nap_minutes_latest > 0 ? `+${Math.round(s.nap_minutes_latest)}m nap` : null,
+        'Gadgetbridge',
+      ].filter(Boolean).join(' • '),
       icon: Moon,
       accent: 'text-cyanGlow',
       bg: 'bg-cyanGlow/10',
@@ -213,7 +217,14 @@ export const OverviewView: React.FC<Props> = ({ data, onRunAI, aiLoading, onNavi
                   <Sparkles className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-white">AI Recovery Brief</h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-bold text-white">AI Recovery Brief</h2>
+                    {insight.generated_at && data.last_mobile_sync_at && new Date(insight.generated_at) < new Date(data.last_mobile_sync_at) && (
+                      <span className="rounded-md border border-amberWarn/30 bg-amberWarn/10 px-1.5 py-0.5 text-[10px] font-semibold text-amberWarn">
+                        New sync available
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-400">
                     Engine: <span className="font-medium uppercase text-slate-300">{insight.provider}</span> • Synthesizing all 5 sources
                   </p>

@@ -11,6 +11,7 @@ export interface Snapshot {
   score_coverage: number;
   score_method: string;
   sleep_hours_latest: number | null;
+  nap_minutes_latest?: number | null;
   sleep_score_latest: number | null;
   sleep_baseline: number | null;
   rhr_latest: number | null;
@@ -57,6 +58,7 @@ export interface RecoveryPoint {
   cardio_load: number;
   total_load: number;
   sleep_hours: number | null;
+  nap_minutes?: number | null;
   resting_hr: number | null;
   steps: number | null;
   hrv_ms: number | null;
@@ -164,6 +166,7 @@ export interface DailyBiometric {
   day: string;
   source: string;
   sleep_hours: number | null;
+  nap_minutes?: number | null;
   deep_sleep_min: number | null;
   rem_sleep_min: number | null;
   light_sleep_min: number | null;

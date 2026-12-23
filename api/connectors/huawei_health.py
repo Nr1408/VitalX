@@ -57,6 +57,7 @@ def upsert_daily_biometrics(
 
         for field in (
             "sleep_hours",
+            "nap_minutes",
             "deep_sleep_min",
             "rem_sleep_min",
             "light_sleep_min",

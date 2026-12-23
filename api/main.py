@@ -8,25 +8,50 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 from api.config import settings
 from api.connectors.cardio import deduplicate_cardio_activities
 from api.connectors.hevy_shared import backfill_hevy_links
 from api.connectors.myfitnesspal import deduplicate_nutrition_entries
 from api.database import Base, SessionLocal, engine
-from api.models import DailyBiometric
+from api.models import CardioActivity, DailyBiometric
 from api.routers import ai, connectors, dashboard, mobile_sync
 from api.seed import ensure_connectors, seed_demo_data
 from api.services.sync_scheduler import scheduler_loop
 
 
+def _ensure_schema_migrations() -> None:
+    with engine.begin() as conn:
+        if settings.database_url.startswith("sqlite"):
+            cols = {row[1] for row in conn.execute(text("PRAGMA table_info(daily_biometrics)")).fetchall()}
+            if "nap_minutes" not in cols:
+                conn.execute(text("ALTER TABLE daily_biometrics ADD COLUMN nap_minutes FLOAT"))
+        else:
+            conn.execute(text("ALTER TABLE daily_biometrics ADD COLUMN IF NOT EXISTS nap_minutes DOUBLE PRECISION"))
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    _ensure_schema_migrations()
     db = SessionLocal()
     try:
         ensure_connectors(db)
         deduplicate_nutrition_entries(db)
+        # Remove broken legacy rows created under generic "Health Connect Activity" before origin-scoped aggregation
+        stale_cardio = (
+            db.query(CardioActivity)
+            .filter(
+                CardioActivity.name == "Health Connect Activity",
+                CardioActivity.external_id.like("hc-%"),
+            )
+            .all()
+        )
+        if stale_cardio:
+            for row in stale_cardio:
+                db.delete(row)
+            db.commit()
         deduplicate_cardio_activities(db)
         # Clear awake-only estimated resting HR on incomplete pre-sleep stub rows
         stub_rows = (

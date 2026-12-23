@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Footprints, HeartPulse, Moon, Plus, Scale } from 'lucide-react';
+import { Footprints, HeartPulse, Moon, Plus, Scale, Sun } from 'lucide-react';
 import { createChartTooltipFormatter } from '../components/ChartTooltip';
 import { SleepChartTooltip } from '../components/SleepChartTooltip';
 import { ChartPeriodToggle } from '../components/ChartPeriodToggle';
@@ -37,15 +37,48 @@ export const BiometricsView: React.FC<Props> = ({ biometrics, bodyMetrics, onRef
   const bucketsToShow = period === 'daily' ? 30 : 12;
   const recentBio = groupByPeriod(biometrics, period, (item) => item.day)
     .slice(-bucketsToShow)
-    .map(({ label, items }) => ({
-      label,
-      deep_h: average(items.map((item) => item.deep_sleep_min == null ? null : item.deep_sleep_min / 60)),
-      rem_h: average(items.map((item) => item.rem_sleep_min == null ? null : item.rem_sleep_min / 60)),
-      light_h: average(items.map((item) => item.light_sleep_min == null ? null : item.light_sleep_min / 60)),
-      resting_hr: average(items.map((item) => item.resting_hr)),
-      hrv_ms: average(items.map((item) => item.hrv_ms)),
-      steps: average(items.map((item) => item.steps)),
-    }));
+    .map(({ label, items }) => {
+      const avgSleep = average(items.map((item) => item.sleep_hours));
+      const avgNapH = average(
+        items.map((item) => (item.nap_minutes != null && item.nap_minutes > 0 ? item.nap_minutes / 60 : 0)),
+      );
+      const rawDeep = average(items.map((item) => (item.deep_sleep_min == null ? null : item.deep_sleep_min / 60)));
+      const rawRem = average(items.map((item) => (item.rem_sleep_min == null ? null : item.rem_sleep_min / 60)));
+      const rawLight = average(items.map((item) => (item.light_sleep_min == null ? null : item.light_sleep_min / 60)));
+
+      const napH = avgNapH != null && avgNapH > 0 ? Number(avgNapH.toFixed(2)) : 0;
+      const stagedSum = (rawDeep ?? 0) + (rawRem ?? 0) + (rawLight ?? 0);
+      let lightH = rawLight;
+      if (napH > 0 && avgSleep != null && stagedSum > avgSleep - napH + 0.05 && rawLight != null) {
+        lightH = Math.max(0, Number((rawLight - napH).toFixed(2)));
+      }
+
+      return {
+        label,
+        deep_h: rawDeep,
+        rem_h: rawRem,
+        light_h: lightH,
+        nap_h: napH > 0 ? napH : null,
+        resting_hr: average(items.map((item) => item.resting_hr)),
+        hrv_ms: average(items.map((item) => item.hrv_ms)),
+        steps: average(items.map((item) => item.steps)),
+      };
+    });
+
+  const sleepDays = biometrics.filter((b) => b.sleep_hours != null);
+  const latestSleep = sleepDays[sleepDays.length - 1] ?? null;
+  const recent14Sleep = sleepDays.slice(-14);
+  const avgSleep14 = recent14Sleep.length
+    ? recent14Sleep.reduce((sum, b) => sum + (b.sleep_hours ?? 0), 0) / recent14Sleep.length
+    : null;
+  const napDays = biometrics.filter((b) => (b.nap_minutes ?? 0) > 0);
+  const latestNap = napDays[napDays.length - 1] ?? null;
+  const recent14Naps = biometrics.slice(-14).filter((b) => (b.nap_minutes ?? 0) > 0);
+
+  const rhrValues = biometrics.slice(-14).map((b) => b.resting_hr).filter((v): v is number => v != null);
+  const hrvValues = biometrics.slice(-14).map((b) => b.hrv_ms).filter((v): v is number => v != null);
+  const avgRhr14 = rhrValues.length ? rhrValues.reduce((a, b) => a + b, 0) / rhrValues.length : null;
+  const avgHrv14 = hrvValues.length ? hrvValues.reduce((a, b) => a + b, 0) / hrvValues.length : null;
 
   const weightChart = groupByPeriod(bodyMetrics, period, (item) => item.measured_at)
     .slice(-bucketsToShow)
@@ -86,17 +119,37 @@ export const BiometricsView: React.FC<Props> = ({ biometrics, bodyMetrics, onRef
         <div>
           <h2 className="text-xl font-bold text-white">Biometrics & Body Composition</h2>
           <p className="mt-1 text-xs text-slate-400">
-            Sleep, heart rate, activity and body composition · grouped by {period === 'daily' ? 'day' : period === 'weekly' ? 'week' : 'month'}
+            Sleep, naps, heart rate, activity and body composition · grouped by {period === 'daily' ? 'day' : period === 'weekly' ? 'week' : 'month'}
           </p>
         </div>
         <ChartPeriodToggle value={period} onChange={setPeriod} />
       </div>
 
-      {/* Sleep Stages */}
+      {/* Sleep Stages + Naps */}
       <div className="vx-card p-6">
-        <div className="mb-4 flex items-center gap-2">
-          <Moon className="h-4 w-4 text-cyanGlow" />
-          <h3 className="text-sm font-bold text-white">Sleep stages (average hours)</h3>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Moon className="h-4 w-4 text-cyanGlow" />
+            <h3 className="text-sm font-bold text-white">Sleep & afternoon naps (hours)</h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-lg border border-borderSubtle bg-obsidian/50 px-2.5 py-1 text-slate-300">
+              Latest:{' '}
+              <strong className="text-cyanGlow">
+                {latestSleep?.sleep_hours != null ? `${latestSleep.sleep_hours.toFixed(1)}h` : '—'}
+              </strong>
+            </span>
+            <span className="rounded-lg border border-borderSubtle bg-obsidian/50 px-2.5 py-1 text-slate-300">
+              14d Avg:{' '}
+              <strong className="text-white">{avgSleep14 != null ? `${avgSleep14.toFixed(1)}h` : '—'}</strong>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-lg border border-amberWarn/30 bg-amberWarn/10 px-2.5 py-1 text-amberWarn">
+              <Sun className="h-3 w-3" />
+              {latestNap?.nap_minutes
+                ? `Last nap: ${Math.round(latestNap.nap_minutes)}m (${latestNap.day}) · ${recent14Naps.length} in 14d`
+                : 'No naps logged yet'}
+            </span>
+          </div>
         </div>
         <div className="h-64 min-w-0 sm:h-72">
           <ResponsiveContainer width="100%" height="100%">
@@ -107,7 +160,8 @@ export const BiometricsView: React.FC<Props> = ({ biometrics, bodyMetrics, onRef
               <Tooltip content={<SleepChartTooltip />} />
               <Bar dataKey="light_h" stackId="sleep" fill="var(--vx-chart-deep)" name="Light (h)" />
               <Bar dataKey="rem_h" stackId="sleep" fill="var(--vx-chart-violet)" name="REM (h)" />
-              <Bar dataKey="deep_h" stackId="sleep" fill="var(--vx-chart-cyan)" name="Deep (h)" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="deep_h" stackId="sleep" fill="var(--vx-chart-cyan)" name="Deep (h)" />
+              <Bar dataKey="nap_h" stackId="sleep" fill="var(--vx-chart-amber)" name="Naps (h)" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -116,19 +170,34 @@ export const BiometricsView: React.FC<Props> = ({ biometrics, bodyMetrics, onRef
       {/* RHR + Steps */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <div className="vx-card p-6">
-          <div className="mb-4 flex items-center gap-2">
-            <HeartPulse className="h-4 w-4 text-roseAlert" />
-            <h3 className="text-sm font-bold text-white">Resting Heart Rate & HRV</h3>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <HeartPulse className="h-4 w-4 text-roseAlert" />
+              <h3 className="text-sm font-bold text-white">Resting Heart Rate & HRV</h3>
+            </div>
+            <div className="flex gap-2 text-xs">
+              {avgRhr14 != null && (
+                <span className="rounded-lg bg-roseAlert/10 px-2 py-0.5 font-medium text-roseAlert">
+                  RHR {avgRhr14.toFixed(0)} bpm
+                </span>
+              )}
+              {avgHrv14 != null && (
+                <span className="rounded-lg bg-pulse/10 px-2 py-0.5 font-medium text-pulse">
+                  HRV {avgHrv14.toFixed(0)} ms
+                </span>
+              )}
+            </div>
           </div>
           <div className="h-60 min-w-0 sm:h-64">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={recentBio}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--vx-chart-grid)" vertical={false} />
                 <XAxis dataKey="label" stroke="#64748b" fontSize={10} interval={period === 'daily' ? 5 : 0} />
-                <YAxis stroke="#64748b" fontSize={11} />
+                <YAxis yAxisId="hr" stroke="#64748b" fontSize={11} domain={['auto', 'auto']} />
+                <YAxis yAxisId="hrv" orientation="right" stroke="#64748b" fontSize={11} domain={['auto', 'auto']} />
                 <Tooltip formatter={createChartTooltipFormatter({ resting_hr: 'bpm', hrv_ms: 'ms' })} />
-                <Line type="monotone" dataKey="resting_hr" stroke="var(--vx-chart-rose)" strokeWidth={2.5} dot={{ r: 2.5 }} name="Resting HR (bpm)" />
-                <Line type="monotone" dataKey="hrv_ms" stroke="var(--vx-chart-green)" strokeWidth={2} dot={false} name="HRV (ms)" />
+                <Line yAxisId="hr" type="monotone" dataKey="resting_hr" stroke="var(--vx-chart-rose)" strokeWidth={2.5} dot={{ r: 2.5 }} name="Resting HR (bpm)" />
+                <Line yAxisId="hrv" type="monotone" dataKey="hrv_ms" stroke="var(--vx-chart-green)" strokeWidth={2} dot={false} name="HRV (ms)" />
               </LineChart>
             </ResponsiveContainer>
           </div>

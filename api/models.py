@@ -106,6 +106,7 @@ class DailyBiometric(Base):
     day: Mapped[date] = mapped_column(Date, index=True)
     source: Mapped[str] = mapped_column(String(48), default="huawei_health", index=True)
     sleep_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    nap_minutes: Mapped[float | None] = mapped_column(Float, nullable=True)
     deep_sleep_min: Mapped[float | None] = mapped_column(Float, nullable=True)
     rem_sleep_min: Mapped[float | None] = mapped_column(Float, nullable=True)
     light_sleep_min: Mapped[float | None] = mapped_column(Float, nullable=True)

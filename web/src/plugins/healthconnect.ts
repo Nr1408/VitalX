@@ -45,7 +45,7 @@ const HealthConnect = registerPlugin<HealthConnectPlugin>('HealthConnect', {
           granted: false,
           allGranted: false,
           grantedCount: 0,
-          totalCount: 10,
+          totalCount: 11,
           grantedPermissions: [],
         };
       },
@@ -54,7 +54,7 @@ const HealthConnect = registerPlugin<HealthConnectPlugin>('HealthConnect', {
           granted: false,
           allGranted: false,
           grantedCount: 0,
-          totalCount: 10,
+          totalCount: 11,
           grantedPermissions: [],
         };
       },

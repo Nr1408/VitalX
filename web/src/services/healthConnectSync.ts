@@ -23,7 +23,7 @@ class HealthConnectSyncService {
     permissionsGranted: false,
     allPermissionsGranted: false,
     grantedCount: 0,
-    totalCount: 10,
+    totalCount: 11,
     lastSyncTime: null,
     syncing: false,
     recordsSynced: 0,
