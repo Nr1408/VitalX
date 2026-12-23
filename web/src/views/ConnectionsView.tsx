@@ -272,6 +272,14 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
               >
                 <Trash2 className="h-3.5 w-3.5" /> Force Re-Sync
               </button>
+              <button 
+                onClick={() => runAction('hevy-fix-volumes', api.fixWorkoutVolumes)} 
+                disabled={busy === 'hevy-fix-volumes'} 
+                className="vx-btn-secondary shrink-0 text-xs border-cyanGlow/30 text-cyanGlow hover:bg-cyanGlow/10"
+                title="Recalculate workout volumes from sets. Use this if workouts show 0kg despite having exercises."
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Fix Volumes
+              </button>
             </div>
           </details>
           {byKey('hevy')?.last_message && <p className="mt-2.5 text-xs text-slate-500">{byKey('hevy')?.last_message}</p>}

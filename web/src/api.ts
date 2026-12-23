@@ -115,6 +115,7 @@ export const api = {
       body: JSON.stringify({ config }),
     }),
   syncHevy: (force = false) => request<{ message: string }>(`/api/v1/connectors/hevy/sync${force ? '?force=true' : ''}`, { method: 'POST' }),
+  fixWorkoutVolumes: () => request<{ message: string; fixed: number }>('/api/v1/connectors/admin/fix-workout-volumes', { method: 'POST' }),
   uploadFile: async (endpoint: string, file: File) => {
     const fd = new FormData();
     fd.append('file', file);

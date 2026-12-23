@@ -229,3 +229,66 @@ def remove_demo(db: Session = Depends(get_db)):
     stats = clear_demo_data(db)
     _log(db, "demo", "clear", "info", sum(stats.values()), "Cleared demo dataset.")
     return {"ok": True, "deleted": stats, "message": "Demo data cleared."}
+
+
+@router.post("/admin/fix-workout-volumes")
+def fix_workout_volumes(db: Session = Depends(get_db)):
+    """
+    Recalculates total_volume_kg for all workouts from their sets.
+    Useful for fixing workouts that show 0kg volume despite having sets.
+    """
+    from api.models import Workout, WorkoutSet
+    
+    fixed_count = 0
+    total_checked = 0
+    details = []
+    
+    # Get all workouts
+    workouts = db.query(Workout).all()
+    
+    for workout in workouts:
+        total_checked += 1
+        
+        # Recalculate volume from sets
+        actual_volume = 0.0
+        for workout_set in workout.sets:
+            # Skip warmup sets (same logic as hevy.py)
+            set_type = (workout_set.set_type or "").lower().replace("_", "").replace("-", "")
+            if set_type == "warmup":
+                continue
+            
+            # Calculate set volume
+            weight = workout_set.weight_kg or 0
+            reps = workout_set.reps or 0
+            actual_volume += weight * reps
+        
+        # Check if recalculation is needed
+        stored_volume = workout.total_volume_kg or 0
+        volume_diff = abs(actual_volume - stored_volume)
+        
+        # Update if significantly different (more than 0.1kg difference)
+        if volume_diff > 0.1:
+            old_volume = workout.total_volume_kg
+            workout.total_volume_kg = actual_volume
+            fixed_count += 1
+            
+            details.append({
+                "workout_id": workout.id,
+                "date": workout.started_at.isoformat() if workout.started_at else None,
+                "title": workout.title,
+                "old_volume": round(old_volume, 1) if old_volume else 0,
+                "new_volume": round(actual_volume, 1),
+                "sets_count": len(workout.sets)
+            })
+    
+    if fixed_count > 0:
+        db.commit()
+        _log(db, "admin", "fix_volumes", "success", fixed_count, f"Fixed {fixed_count}/{total_checked} workouts")
+    
+    return {
+        "ok": True,
+        "checked": total_checked,
+        "fixed": fixed_count,
+        "details": details[:20],  # First 20 for preview
+        "message": f"Recalculated volumes for {total_checked} workouts. Fixed {fixed_count} with incorrect values."
+    }
