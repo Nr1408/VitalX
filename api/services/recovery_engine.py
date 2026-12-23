@@ -77,7 +77,7 @@ def _compute_day_score(
     ]
     available_components = [(value, weight) for value, weight in weighted_components if value is not None]
     score_coverage = round(sum(weight for _, weight in available_components) * 100)
-    if len(available_components) >= 2:
+    if len(available_components) >= 1:
         total_weight = sum(weight for _, weight in available_components)
         total_score = int(round(sum(value * weight for value, weight in available_components) / total_weight))
     else:
@@ -86,7 +86,7 @@ def _compute_day_score(
     if total_score is None:
         status = "unknown"
         headline = "Not enough data yet"
-        advice = "At least two independent signal groups are needed. Sync sleep, recovery biometrics, and/or build training history."
+        advice = "At least one signal group is needed. Sync sleep, recovery biometrics, and/or build training history."
     elif total_score >= 80:
         status = "optimal"
         headline = "Good Readiness"
@@ -116,7 +116,7 @@ def _compute_day_score(
             "Load = clamp(100 − 50 × max(0, ACWR − 1.3)); ACWR is the larger available strength/cardio ratio "
             "(7-day mean daily load / 28-day mean daily load). Strength load is session duration × RPE; cardio load "
             "is duration. These components are weighted 40/30/30, reweighted when missing, and require at least "
-            "two signal groups. Personal baselines require 3 readings in the prior 14 days. ACWR thresholds are "
+            "one signal group. Personal baselines require 3 readings in the prior 14 days. ACWR thresholds are "
             "debated; this is a training estimate, not a clinically validated or diagnostic score."
         ),
     }

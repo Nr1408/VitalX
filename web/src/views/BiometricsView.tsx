@@ -104,9 +104,9 @@ export const BiometricsView: React.FC<Props> = ({ biometrics, bodyMetrics, onRef
               <XAxis dataKey="label" stroke="#64748b" fontSize={10} interval={period === 'daily' ? 5 : 0} />
               <YAxis stroke="#64748b" fontSize={11} />
               <Tooltip formatter={createChartTooltipFormatter({ deep_h: 'h', rem_h: 'h', light_h: 'h' })} />
-              <Bar dataKey="deep_h" stackId="sleep" fill="var(--vx-chart-cyan)" name="Deep (h)" />
+              <Bar dataKey="light_h" stackId="sleep" fill="var(--vx-chart-deep)" name="Light (h)" />
               <Bar dataKey="rem_h" stackId="sleep" fill="var(--vx-chart-violet)" name="REM (h)" />
-              <Bar dataKey="light_h" stackId="sleep" fill="var(--vx-chart-deep)" name="Light (h)" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="deep_h" stackId="sleep" fill="var(--vx-chart-cyan)" name="Deep (h)" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
