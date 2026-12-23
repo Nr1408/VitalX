@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from api.config import settings
-from api.connectors.cardio import upsert_cardio_activity
+from api.connectors.cardio import deduplicate_cardio_activities, upsert_cardio_activity
 from api.connectors.hevy_shared import import_pending_hevy_links, ingest_hevy_sessions
 from api.connectors.huawei_health import upsert_daily_biometrics
 from api.connectors.myfitnesspal import canonical_meal_name, deduplicate_nutrition_entries, upsert_nutrition_entry
@@ -212,6 +212,7 @@ async def receive_mobile_sync(
         if is_new:
             c_created += 1
     db.commit()
+    deduplicate_cardio_activities(db)
 
     if pending_links and settings.serverless:
         # Finish the import during the invocation. A serverless instance can

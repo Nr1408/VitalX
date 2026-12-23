@@ -31,6 +31,42 @@ _NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re
 _DESC_VOL_RE = re.compile(r"([\d,.]+)\s*(kg|lbs?)\b", re.I)
 _DESC_SETS_RE = re.compile(r"(\d+)\s*sets?\b", re.I)
 
+_HEVY_PUBLIC_HEADERS = {
+    "x-api-key": "shelobs_hevy_web",
+    "Origin": "https://hevy.com",
+    "User-Agent": "Mozilla/5.0",
+}
+
+_HEVY_MUSCLE_MAP = {
+    "chest": "Chest",
+    "lats": "Back",
+    "upper_back": "Back",
+    "lower_back": "Back",
+    "traps": "Back",
+    "neck": "Back",
+    "shoulders": "Shoulders",
+    "quadriceps": "Quads",
+    "adductors": "Quads",
+    "abductors": "Quads",
+    "hamstrings": "Hamstrings",
+    "glutes": "Hamstrings",
+    "calves": "Calves",
+    "biceps": "Arms",
+    "triceps": "Arms",
+    "forearms": "Arms",
+    "abdominals": "Core",
+    "cardio": "Full Body",
+    "full_body": "Full Body",
+}
+
+
+def _normalize_hevy_muscle(raw: str | None, exercise_name: str) -> str:
+    if raw:
+        key = raw.strip().lower().replace(" ", "_")
+        if key in _HEVY_MUSCLE_MAP:
+            return _HEVY_MUSCLE_MAP[key]
+    return infer_muscle_group(exercise_name, raw)
+
 
 def parse_shared_rows(exercises: list[dict[str, Any]]) -> list[dict[str, Any]]:
     sets = []
@@ -68,6 +104,61 @@ def parse_shared_rows(exercises: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sets
 
 
+def read_shared_workout_api(
+    url: str,
+    expected_title: str,
+    http_client: httpx.Client | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch complete exercises and sets from Hevy's public workout JSON endpoint."""
+    canonical = extract_hevy_workout_url(url)
+    if not canonical or canonical != url:
+        raise ValueError("Invalid Hevy workout link.")
+    workout_uuid = canonical.rsplit("/", 1)[-1]
+    api_url = f"https://api.hevyapp.com/workout/{workout_uuid}"
+
+    if http_client is not None:
+        resp = http_client.get(api_url, headers=_HEVY_PUBLIC_HEADERS)
+    else:
+        resp = httpx.get(api_url, headers=_HEVY_PUBLIC_HEADERS, timeout=15.0)
+    if resp.status_code != 200:
+        raise ValueError(f"Hevy public workout API returned HTTP {resp.status_code}.")
+
+    data = resp.json()
+    title = str(data.get("name") or "").strip()
+    if title and expected_title and title.casefold() != expected_title.strip().casefold():
+        raise ValueError("The shared workout title does not match the Health Connect session.")
+
+    parsed_sets: list[dict[str, Any]] = []
+    for ex in data.get("exercises") or []:
+        ex_name = str(ex.get("title") or "").strip() or "Exercise"
+        muscle = _normalize_hevy_muscle(ex.get("muscle_group"), ex_name)
+        for idx, st in enumerate(ex.get("sets") or [], start=1):
+            indicator = str(st.get("indicator") or "normal").strip().lower()
+            set_type = {
+                "warmup": "warmup",
+                "warm_up": "warmup",
+                "dropset": "drop",
+                "drop": "drop",
+                "failure": "failure",
+            }.get(indicator, "normal")
+            weight_kg = float(st.get("weight_kg") or 0.0)
+            reps = int(st.get("reps") or 0)
+            rpe = st.get("rpe")
+            parsed_sets.append({
+                "exercise_name": ex_name,
+                "muscle_group": muscle,
+                "set_index": idx,
+                "set_type": set_type,
+                "weight_kg": round(weight_kg, 2),
+                "reps": reps,
+                "rpe": float(rpe) if rpe is not None else None,
+            })
+
+    if not parsed_sets:
+        raise ValueError("No readable sets were found in the shared Hevy workout.")
+    return parsed_sets
+
+
 def read_shared_workout_summary(
     url: str,
     expected_title: str,
@@ -78,13 +169,10 @@ def read_shared_workout_summary(
     if not canonical or canonical != url:
         raise ValueError("Invalid Hevy workout link.")
 
-    requester = http_client.get if http_client is not None else httpx.get
-    resp = requester(
-        canonical,
-        follow_redirects=True,
-        timeout=15.0,
-        headers={"User-Agent": "Mozilla/5.0"},
-    )
+    if http_client is not None:
+        resp = http_client.get(canonical, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"})
+    else:
+        resp = httpx.get(canonical, follow_redirects=True, timeout=15.0, headers={"User-Agent": "Mozilla/5.0"})
     if resp.status_code != 200:
         raise ValueError(f"The shared workout page returned HTTP {resp.status_code}.")
 
@@ -117,45 +205,52 @@ def read_shared_workout_summary(
     }
 
 
-def read_shared_workout(url: str, expected_title: str) -> list[dict[str, Any]]:
-    # Only canonical Hevy workout links are opened. The page is read as a visitor.
-    canonical = extract_hevy_workout_url(url)
-    if not canonical or canonical != url:
-        raise ValueError("Invalid Hevy workout link.")
-    archive = os.getenv("VITALX_BROWSER_ARCHIVE")
-    if archive:
-        from api.connectors.hevy_dom import browser_from_archive, render_exercises
-
-        return parse_shared_rows(render_exercises(canonical, expected_title, browser_from_archive(Path(archive))))
+def read_shared_workout(
+    url: str,
+    expected_title: str,
+    http_client: httpx.Client | None = None,
+) -> list[dict[str, Any]]:
+    # Prefer Hevy's public workout JSON endpoint (fast, works in serverless without Chromium).
     try:
-        from playwright.sync_api import sync_playwright
-    except ImportError as exc:
-        raise ValueError("Install the optional Hevy link importer and Chromium. See README.md.") from exc
+        return read_shared_workout_api(url, expected_title, http_client=http_client)
+    except Exception as api_exc:
+        canonical = extract_hevy_workout_url(url)
+        if not canonical or canonical != url:
+            raise ValueError("Invalid Hevy workout link.") from api_exc
+        archive = os.getenv("VITALX_BROWSER_ARCHIVE")
+        if archive:
+            from api.connectors.hevy_dom import browser_from_archive, render_exercises
 
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
+            return parse_shared_rows(render_exercises(canonical, expected_title, browser_from_archive(Path(archive))))
         try:
-            page = browser.new_page(locale="en-US")
-            response = page.goto(canonical, wait_until="domcontentloaded", timeout=25000)
-            if not response or not response.ok:
-                raise ValueError("The shared workout page is unavailable.")
-            page.get_by_text("SETS", exact=True).first.wait_for(timeout=20000)
-            title = page.title().partition(" | ")[2].strip()
-            if title and expected_title and title.casefold() != expected_title.strip().casefold():
-                raise ValueError("The shared workout title does not match the Health Connect session.")
-            exercises = page.evaluate("""() => [...document.querySelectorAll('h5')]
-              .filter(h => h.parentElement?.nextElementSibling?.innerText.trim().startsWith('SETS'))
-              .map(h => ({
-                name: h.textContent,
-                rows: [...h.parentElement.parentElement.children].slice(2).map(r => ({
-                  label: r.querySelector('h5')?.textContent,
-                  text: r.querySelector('p')?.textContent,
-                  all: r.innerText
-                }))
-              }))""")
-            return parse_shared_rows(exercises)
-        finally:
-            browser.close()
+            from playwright.sync_api import sync_playwright
+        except ImportError as exc:
+            raise ValueError(f"Hevy shared workout API failed ({api_exc}) and Chromium is not installed.") from exc
+
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                page = browser.new_page(locale="en-US")
+                response = page.goto(canonical, wait_until="domcontentloaded", timeout=25000)
+                if not response or not response.ok:
+                    raise ValueError("The shared workout page is unavailable.")
+                page.get_by_text("SETS", exact=True).first.wait_for(timeout=20000)
+                title = page.title().partition(" | ")[2].strip()
+                if title and expected_title and title.casefold() != expected_title.strip().casefold():
+                    raise ValueError("The shared workout title does not match the Health Connect session.")
+                exercises = page.evaluate("""() => [...document.querySelectorAll('h5')]
+                  .filter(h => h.parentElement?.nextElementSibling?.innerText.trim().startsWith('SETS'))
+                  .map(h => ({
+                    name: h.textContent,
+                    rows: [...h.parentElement.parentElement.children].slice(2).map(r => ({
+                      label: r.querySelector('h5')?.textContent,
+                      text: r.querySelector('p')?.textContent,
+                      all: r.innerText
+                    }))
+                  }))""")
+                return parse_shared_rows(exercises)
+            finally:
+                browser.close()
 
 
 def ingest_hevy_sessions(db: Session, sessions: list[MobileHevySession]) -> tuple[dict[str, int], list[int]]:
@@ -202,7 +297,7 @@ def ingest_hevy_sessions(db: Session, sessions: list[MobileHevySession]) -> tupl
             created += 1
         elif link and not extract_hevy_workout_url(workout.notes):
             workout.notes = f"{workout.notes}\n{link}" if workout.notes else link
-        if link and (not workout.total_sets or workout.total_volume_kg <= 0):
+        if link and (not workout.sets or not workout.total_sets or workout.total_volume_kg <= 0):
             pending.append(workout.id)
     db.commit()
     return {"processed": len(sessions), "created": created}, list(dict.fromkeys(pending))
@@ -242,19 +337,19 @@ def import_pending_hevy_links(workout_ids: list[int], ignore_cooldown: bool = Fa
 
                     processed += 1
                     try:
-                        sets = read_shared_workout(link, title)
+                        sets = read_shared_workout(link, title, http_client=http_client)
                         if started.tzinfo is None:
                             started = started.replace(tzinfo=timezone.utc)
                         if ended and ended.tzinfo is None:
                             ended = ended.replace(tzinfo=timezone.utc)
                         _upsert_workout(db, key, title, started, ended, notes, sets, source="hevy")
                         db.add(SyncLog(source="hevy", action=action, status="success",
-                                       records_processed=1, message=f"Imported shared workout: {title}"))
+                                       records_processed=1, message=f"Imported shared workout: {title} ({len(sets)} sets)"))
                         db.commit()
                         updated += 1
                     except ValueError as render_exc:
                         msg = str(render_exc)
-                        if "Hevy link importer" not in msg and "Chromium" not in msg:
+                        if "Chromium" not in msg and "Hevy link importer" not in msg:
                             raise
                         if already_has_summary:
                             continue
@@ -289,7 +384,7 @@ def import_pending_hevy_links(workout_ids: list[int], ignore_cooldown: bool = Fa
 
 
 def backfill_hevy_links(db: Session) -> dict[str, int]:
-    """Backfill volume/sets for existing Hevy workouts that have a shared URL in notes."""
+    """Backfill exercises and sets for existing Hevy workouts that have a shared URL in notes."""
     candidates = db.query(Workout).filter(
         Workout.source == "hevy",
         Workout.notes.isnot(None),

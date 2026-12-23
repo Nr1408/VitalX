@@ -10,9 +10,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from api.config import settings
+from api.connectors.cardio import deduplicate_cardio_activities
 from api.connectors.hevy_shared import backfill_hevy_links
 from api.connectors.myfitnesspal import deduplicate_nutrition_entries
 from api.database import Base, SessionLocal, engine
+from api.models import DailyBiometric
 from api.routers import ai, connectors, dashboard, mobile_sync
 from api.seed import ensure_connectors, seed_demo_data
 from api.services.sync_scheduler import scheduler_loop
@@ -25,6 +27,22 @@ async def lifespan(_app: FastAPI):
     try:
         ensure_connectors(db)
         deduplicate_nutrition_entries(db)
+        deduplicate_cardio_activities(db)
+        # Clear awake-only estimated resting HR on incomplete pre-sleep stub rows
+        stub_rows = (
+            db.query(DailyBiometric)
+            .filter(
+                DailyBiometric.sleep_hours.is_(None),
+                DailyBiometric.hrv_ms.is_(None),
+                DailyBiometric.sleep_score.is_(None),
+                DailyBiometric.resting_hr.isnot(None),
+            )
+            .all()
+        )
+        if stub_rows:
+            for row in stub_rows:
+                row.resting_hr = None
+            db.commit()
         try:
             backfill_hevy_links(db)
         except Exception:
