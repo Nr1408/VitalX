@@ -5,8 +5,15 @@ const config: CapacitorConfig = {
   appName: 'VitalX',
   webDir: 'dist',
   server: {
-    // For production, this will be ignored; for dev, you can use your Vercel URL
-    androidScheme: 'https'
+    androidScheme: 'https',
+    cleartext: true,
+    // Disable caching to ensure fresh assets
+    allowNavigation: ['*']
+  },
+  android: {
+    allowMixedContent: true,
+    captureInput: true,
+    webContentsDebuggingEnabled: true
   },
   plugins: {
     HealthConnect: {
