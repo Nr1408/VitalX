@@ -73,12 +73,20 @@ def _parse_dt(value: str | None) -> datetime:
     if not value:
         return datetime.now(timezone.utc)
     cleaned = value.strip()
+    
+    # Try parsing as ISO format with timezone info
     for candidate in (cleaned, cleaned.replace("Z", "+00:00")):
         try:
             dt = datetime.fromisoformat(candidate)
-            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+            # If timezone-aware, convert to UTC; if naive, assume UTC
+            if dt.tzinfo:
+                return dt.astimezone(timezone.utc)
+            else:
+                return dt.replace(tzinfo=timezone.utc)
         except ValueError:
             pass
+    
+    # Try common date formats (assume UTC if no timezone)
     for fmt in (
         "%d %b %Y, %H:%M",
         "%Y-%m-%d %H:%M:%S",
@@ -122,7 +130,12 @@ def _upsert_workout(
     best_by_ex: dict[str, float] = {}
 
     for s in parsed_sets:
-        if s.get("set_type", "normal") != "warmup":
+        set_type = s.get("set_type", "normal")
+        # Hevy API sometimes returns "warmup" or "warm_up" - normalize it
+        if set_type and set_type.lower().replace("_", "").replace("-", "") == "warmup":
+            set_type = "warmup"
+        
+        if set_type != "warmup":
             total_volume += float(s["weight_kg"]) * int(s["reps"])
         if s.get("rpe") is not None:
             rpes.append(float(s["rpe"]))
@@ -135,8 +148,9 @@ def _upsert_workout(
     # Safety check: if we have sets but calculated 0 volume, something is wrong
     # This can happen if all sets are warmup, but that's unusual
     if parsed_sets and total_volume == 0:
-        # Recalculate including warmup sets
+        # Recalculate including ALL sets regardless of type
         total_volume = sum(float(s["weight_kg"]) * int(s["reps"]) for s in parsed_sets)
+        print(f"WARNING: Workout '{title}' had 0 volume (all warmup sets?). Recalculated to {total_volume} kg including all sets.")
 
     workout = existing or Workout(external_id=external_id)
     workout.source = source
