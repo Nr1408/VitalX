@@ -112,18 +112,39 @@ def update_connector(key: str, payload: ConnectorUpdate, db: Session = Depends(g
 
 
 @router.post("/hevy/sync")
-async def trigger_hevy_sync(db: Session = Depends(get_db)):
+async def trigger_hevy_sync(force: bool = False, db: Session = Depends(get_db)):
+    """
+    Sync workouts from Hevy API.
+    
+    Args:
+        force: If True, deletes all existing Hevy workouts and re-imports from scratch.
+               Useful for fixing timezone issues or data corruption.
+    """
     row = _get_or_create(db, "hevy")
     cfg = json.loads(row.config_json or "{}")
     api_key = cfg.get("api_key") or settings.hevy_api_key
+    
+    if force:
+        # Delete all existing Hevy workouts before re-syncing
+        from api.models import Workout, WorkoutSet
+        hevy_workouts = db.query(Workout).filter(Workout.source == "hevy").all()
+        deleted_count = len(hevy_workouts)
+        for w in hevy_workouts:
+            # Delete sets first
+            for s in w.sets:
+                db.delete(s)
+            db.delete(w)
+        db.commit()
+        _log(db, "hevy", "force_resync", "info", deleted_count, f"Deleted {deleted_count} old Hevy workouts before re-sync")
+    
     try:
         res = await sync_hevy_workouts(db, api_key)
         row.status = "connected"
         row.last_synced_at = datetime.now(timezone.utc)
         row.last_message = res["message"]
         db.commit()
-        _log(db, "hevy", "api_sync", "success", res["processed"], res["message"])
-        return res
+        _log(db, "hevy", "api_sync" if not force else "force_api_sync", "success", res["processed"], res["message"])
+        return {**res, "force_resync": force, "deleted_old": deleted_count if force else 0}
     except Exception as exc:
         _log(db, "hevy", "api_sync", "error", 0, str(exc))
         raise HTTPException(status_code=400, detail=str(exc))

@@ -114,7 +114,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ config }),
     }),
-  syncHevy: () => request<{ message: string }>('/api/v1/connectors/hevy/sync', { method: 'POST' }),
+  syncHevy: (force = false) => request<{ message: string }>(`/api/v1/connectors/hevy/sync${force ? '?force=true' : ''}`, { method: 'POST' }),
   uploadFile: async (endpoint: string, file: File) => {
     const fd = new FormData();
     fd.append('file', file);
