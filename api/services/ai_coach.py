@@ -111,13 +111,21 @@ def build_coach_context(db: Session, snap: dict[str, Any]) -> dict[str, Any]:
         return round(value, 1)
 
     recent_sets = []
+    muscle_volume_7d: dict[str, float] = {}
     for workout in recent_workouts:
+        is_7d = workout.started_at.date() >= start_7d
         for workout_set in workout.sets:
+            if is_7d and workout_set.set_type != "warmup":
+                muscle_volume_7d[workout_set.muscle_group] = round(
+                    muscle_volume_7d.get(workout_set.muscle_group, 0.0) + (workout_set.weight_kg * workout_set.reps),
+                    1,
+                )
             recent_sets.append(
                 {
                     "date": workout.started_at.date().isoformat(),
                     "workout": workout.title,
                     "exercise": workout_set.exercise_name,
+                    "muscle_group": workout_set.muscle_group,
                     "weight_kg": workout_set.weight_kg,
                     "reps": workout_set.reps,
                     "sets": 1,
@@ -125,14 +133,22 @@ def build_coach_context(db: Session, snap: dict[str, Any]) -> dict[str, Any]:
             )
     recent_sets = recent_sets[:30]
 
+    sleep_rhr_pairs = [
+        {"day": row.day.isoformat(), "sleep_hours": row.sleep_hours, "nap_minutes": row.nap_minutes, "resting_hr": row.resting_hr, "hrv_ms": row.hrv_ms}
+        for row in biometrics[-14:]
+        if row.sleep_hours is not None or row.resting_hr is not None
+    ]
+
     return {
         "window": {"from": start_28d.isoformat(), "to": reference_day.isoformat()},
         "biometrics": {
             "days_logged_28d": len(biometrics),
+            "nap_days_28d": sum(1 for row in biometrics if (row.nap_minutes or 0) > 0),
             "latest": (
                 {
                     "day": latest_bio.day.isoformat(),
                     "sleep_hours": latest_bio.sleep_hours,
+                    "nap_minutes": latest_bio.nap_minutes,
                     "resting_hr_bpm": latest_bio.resting_hr,
                     "hrv_ms": latest_bio.hrv_ms,
                     "steps": latest_bio.steps,
@@ -144,11 +160,13 @@ def build_coach_context(db: Session, snap: dict[str, Any]) -> dict[str, Any]:
             "avg_resting_hr_bpm_7d": avg(recent_biometrics, "resting_hr"),
             "avg_hrv_ms_7d": avg(recent_biometrics, "hrv_ms"),
             "avg_steps_7d": avg(recent_biometrics, "steps"),
+            "recent_sleep_rhr_14d": sleep_rhr_pairs,
         },
         "training": {
             "strength_sessions_7d": len(workouts_7d),
             "strength_sessions_28d": len(workouts),
             "strength_volume_7d_kg": round(sum(row.total_volume_kg for row in workouts_7d), 1),
+            "muscle_volume_7d_kg": dict(sorted(muscle_volume_7d.items(), key=lambda x: x[1], reverse=True)),
             "recent_workouts": [
                 {
                     "date": row.started_at.date().isoformat(),
@@ -477,7 +495,24 @@ async def answer_coach_question(db: Session, question: str, snap: dict[str, Any]
         term in q for term in ("bench", "squat", "deadlift", "press", "row", "curl", "pulldown", "pull up", "push up", "lunge")
     )
 
-    if any(term in q for term in ("all time", "overall", "all my data", "everything")):
+    is_greeting = bool(re.fullmatch(r"(hi|hello|hey|yo|hola|good\s*(morning|afternoon|evening)|howdy)[\s!?.]*", q.strip()))
+    is_training_decision = (
+        ("lift" in q and ("cardio" in q or "zone 2" in q))
+        or any(p in q for p in ("should i ", "what should i do", "lift heavy", "today's workout", "train today"))
+    )
+    is_sleep_rhr_link = ("sleep" in q) and any(k in q for k in ("resting heart rate", "rhr", "heart rate", "hrv", "affect"))
+    is_nutrition_load_link = any(k in q for k in ("calorie", "protein", "macro", "nutrition", "mfp", "fitnesspal", "diet", "food", "eat"))
+
+    if is_greeting:
+        recent = training["recent_workouts"]
+        last_w = f"{recent[0]['title']} ({recent[0]['date']})" if recent else "none logged recently"
+        score_label = f"{snap['score']}/100 ({snap['headline']})" if snap["score"] is not None else "awaiting recovery signals"
+        answer = (
+            f"Hey! Your readiness for {snap['reference_day']} is {score_label}. "
+            f"Sleep: {recent_sleep}, RHR: {recent_rhr}, 7-day lifting: {training['strength_sessions_7d']} sessions ({training['strength_volume_7d_kg']:,.0f} kg), last workout: {last_w}. "
+            f"{snap['readiness_advice']} Ask me anything about today's training, sleep/naps, RHR, cardio, or nutrition."
+        )
+    elif any(term in q for term in ("all time", "overall", "all my data", "everything")):
         answer = (
             f"Across all saved history, VitalX has {all_time['biometric_days']} biometric days, "
             f"{all_time['strength_sessions']} strength sessions ({all_time['strength_volume_kg']:,.0f} kg recorded volume), "
@@ -487,6 +522,82 @@ async def answer_coach_question(db: Session, question: str, snap: dict[str, Any]
             f"{training['cardio_sessions_7d']} cardio sessions, and {nutrition['days_logged_28d']} nutrition days "
             f"within the 28-day context window. {builtin['summary']}"
         )
+    elif is_training_decision:
+        score = snap.get("score")
+        acwr = snap.get("acwr")
+        recent_w = training["recent_workouts"]
+        last_title = recent_w[0]["title"] if recent_w else "your last workout"
+        last_date = recent_w[0]["date"] if recent_w else "recently"
+        muscles_7d = training.get("muscle_volume_7d_kg") or {}
+        top_muscles = ", ".join(f"{m} ({v:,.0f} kg)" for m, v in list(muscles_7d.items())[:3])
+        if score is not None and score >= 75 and (acwr is None or acwr <= 1.3):
+            rec = (
+                f"You're green-lit to lift heavy today (Readiness {score}/100, sleep {recent_sleep}, RHR {recent_rhr}"
+                + (f", ACWR {acwr:.2f}" if acwr is not None else "")
+                + "). "
+            )
+            if recent_w:
+                rec += f"Since your most recent session was {last_title} on {last_date}, target fresh muscle groups"
+                if top_muscles:
+                    rec += f" (7d highest tonnage so far: {top_muscles})."
+                else:
+                    rec += "."
+        elif score is not None and score >= 55:
+            rec = (
+                f"Moderate readiness ({score}/100, sleep {recent_sleep}, RHR {recent_rhr}"
+                + (f", ACWR {acwr:.2f}" if acwr is not None else "")
+                + "). Opt for controlled hypertrophy/technique work (RPE 7–8) or 30–45 min Zone 2 cardio instead of max-effort singles."
+            )
+        else:
+            rec = (
+                f"Readiness is conservative ({score}/100, sleep {recent_sleep}, RHR {recent_rhr}). "
+                f"Prioritize Zone 2 cardio, mobility, and sleep recovery today rather than heavy lifting."
+            )
+        answer = rec
+    elif is_sleep_rhr_link:
+        pairs = bio.get("recent_sleep_rhr_14d") or []
+        well_slept = [p["resting_hr"] for p in pairs if p.get("sleep_hours") is not None and p["sleep_hours"] >= 7.2 and p.get("resting_hr") is not None]
+        short_slept = [p["resting_hr"] for p in pairs if p.get("sleep_hours") is not None and p["sleep_hours"] < 7.0 and p.get("resting_hr") is not None]
+        if well_slept and short_slept:
+            w_avg = sum(well_slept) / len(well_slept)
+            s_avg = sum(short_slept) / len(short_slept)
+            diff = s_avg - w_avg
+            trend_note = (
+                f"Your RHR averages {abs(diff):.1f} bpm {'higher' if diff > 0 else 'lower'} after <7h sleep ({s_avg:.1f} bpm) vs ≥7.2h sleep ({w_avg:.1f} bpm)."
+            )
+        else:
+            trend_note = (
+                f"Your 7-day average sleep is {metric(bio['avg_sleep_hours_7d'], 'h')} and 7-day RHR is {metric(bio['avg_resting_hr_bpm_7d'], 'bpm', 0)}."
+            )
+        nap_note = f" You also logged naps on {bio['nap_days_28d']} day(s) in the last 28 days." if bio.get("nap_days_28d") else ""
+        answer = (
+            f"Latest sleep was {recent_sleep} with RHR at {recent_rhr} (14d baseline {metric(snap.get('rhr_baseline'), 'bpm', 1)}). "
+            f"{trend_note}{nap_note} Consistent 7.5h+ sleep keeps parasympathetic tone high and RHR low."
+        )
+    elif is_nutrition_load_link:
+        averages = nutrition["average_per_logged_day_7d"]
+        if nutrition["days_logged_28d"]:
+            p_per_kg = snap.get("protein_g_per_kg")
+            p_note = (
+                f" ({p_per_kg:.2f} g/kg at {body['latest_weight_kg']:.1f} kg — "
+                + ("right in the optimal 1.6–2.2 g/kg muscle recovery range)" if p_per_kg >= 1.6 else "slightly below the 1.6 g/kg target for lifting recovery)")
+                if p_per_kg is not None and body.get("latest_weight_kg")
+                else ""
+            )
+            w_delta = snap.get("weight_delta_14d")
+            cal_note = (
+                f" With 14d weight change at {w_delta:+.2f} kg alongside {training['strength_volume_7d_kg']:,.0f} kg weekly lifting volume, "
+                + ("intake is supporting lean mass well." if w_delta >= -0.8 else "watch for fatigue if the deficit deepens.")
+                if w_delta is not None
+                else f" alongside {training['strength_volume_7d_kg']:,.0f} kg weekly lifting volume."
+            )
+            answer = (
+                f"Over your recent 7 logged days, MyFitnessPal averages {metric(averages['calories'], 'kcal', 0)}/day, "
+                f"{metric(averages['protein_g'], 'g protein')}{p_note}, {metric(averages['carbs_g'], 'g carbs')}, and "
+                f"{metric(averages['fat_g'], 'g fat')}.{cal_note}"
+            )
+        else:
+            answer = "I don't have nutrition entries in the last 28 days. Log or sync meals to compare intake against your training load."
     else:
         answer = ""
 
@@ -504,10 +615,11 @@ async def answer_coach_question(db: Session, question: str, snap: dict[str, Any]
             "a reliable weight or rep count. Workout summaries are available, but some sessions may not have "
             "synced their individual sets."
         )
-    elif any(k in q for k in ("sleep", "tired", "fatigue", "rest")):
+    elif any(k in q for k in ("sleep", "nap", "tired", "fatigue", "rest")):
         if latest_bio:
+            nap_txt = f" (including {latest_bio['nap_minutes']:.0f} min nap)" if latest_bio.get("nap_minutes") else ""
             answer = (
-                f"Most recent logged sleep: {recent_sleep}; your 7-day average is "
+                f"Most recent logged sleep: {recent_sleep}{nap_txt}; your 7-day average is "
                 f"{metric(bio['avg_sleep_hours_7d'], 'h')}. Resting HR was {recent_rhr} "
                 f"(7-day average {metric(bio['avg_resting_hr_bpm_7d'], 'bpm', 0)}) and HRV "
                 f"averaged {metric(bio['avg_hrv_ms_7d'], 'ms')}. "
@@ -527,18 +639,6 @@ async def answer_coach_question(db: Session, question: str, snap: dict[str, Any]
             )
         else:
             answer = "No biometric records were logged in the last 28 days. Connect and sync your health-data source to see these metrics."
-    elif any(k in q for k in ("food", "macro", "calorie", "protein", "carb", "fat", "eat", "diet", "nutrition", "mfp", "fitnesspal", "water")):
-        averages = nutrition["average_per_logged_day_7d"]
-        if nutrition["days_logged_28d"]:
-            answer = (
-                f"Across your last {nutrition['days_logged_28d']} logged nutrition days in the 28-day window, "
-                f"the 7 most recent logged days averaged {metric(averages['calories'], 'kcal', 0)}, "
-                f"{metric(averages['protein_g'], 'g protein')}, {metric(averages['carbs_g'], 'g carbs')}, "
-                f"{metric(averages['fat_g'], 'g fat')}, and {metric(averages['water_ml'], 'ml water', 0)} per day. "
-                f"{all_time['nutrition_days']} nutrition days exist across all saved history."
-            )
-        else:
-            answer = "I don't have nutrition entries in the last 28 days. Log or sync meals to get calorie and macro trends."
     elif any(k in q for k in ("weight", "weigh", "body fat", "cut", "bulk", "recomp")):
         if body["latest_weight_kg"] is not None:
             change = metric(body["change_30d_kg"], "kg")

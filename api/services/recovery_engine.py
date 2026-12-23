@@ -57,13 +57,25 @@ def _daily_nutrition_totals(db: Session) -> dict[date, dict[str, float]]:
 
 
 def _training_acwr(loads: dict[date, dict[str, float]], reference_day: date) -> float | None:
-    ratios = []
-    for key in ("strength_load", "cardio_load"):
-        acute = sum(loads[reference_day - timedelta(days=i)][key] for i in range(7)) / 7.0
-        chronic = sum(loads[reference_day - timedelta(days=i)][key] for i in range(28)) / 28.0
-        if chronic > 0:
-            ratios.append(acute / chronic)
-    return round(max(ratios), 2) if ratios else None
+    # Require at least 14 days of active training span before computing ACWR so sparse/newly-synced
+    # modalities don't inflate acute:chronic ratios (e.g. 7 days divided by 28 = 4.0).
+    active_days = [
+        d for d, vals in loads.items()
+        if d <= reference_day and vals["total_load"] > 0
+    ]
+    if not active_days:
+        return None
+    earliest_active = min(active_days)
+    span_days = (reference_day - earliest_active).days + 1
+    if span_days < 14:
+        return None
+
+    chronic_window = min(28, span_days)
+    acute = sum(loads[reference_day - timedelta(days=i)]["total_load"] for i in range(7)) / 7.0
+    chronic = sum(loads[reference_day - timedelta(days=i)]["total_load"] for i in range(chronic_window)) / float(chronic_window)
+    if chronic <= 0:
+        return None
+    return round(acute / chronic, 2)
 
 
 def _yesterday_strain_score(

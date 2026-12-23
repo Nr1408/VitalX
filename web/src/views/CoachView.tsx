@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Send, Sparkles } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { RotateCcw, Send, Sparkles } from 'lucide-react';
 import { api } from '../api';
 import type { AIInsight } from '../types';
 
@@ -12,7 +12,7 @@ interface Message {
 
 interface Props {
   insight: AIInsight;
-  onRunAI: () => void;
+  onRunAI: () => void | Promise<void>;
   aiLoading: boolean;
 }
 
@@ -34,6 +34,27 @@ export const CoachView: React.FC<Props> = ({ insight, onRunAI, aiLoading }) => {
   ]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const lastGeneratedAt = useRef<string | undefined>(insight.generated_at);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (insight.generated_at && insight.generated_at !== lastGeneratedAt.current) {
+      lastGeneratedAt.current = insight.generated_at;
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          text: insight.summary,
+          provider: insight.provider,
+          highlights: insight.recommendations.slice(0, 3),
+        },
+      ]);
+    }
+  }, [insight]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, sending]);
 
   const ask = async (question: string) => {
     const trimmed = question.trim();
@@ -54,6 +75,17 @@ export const CoachView: React.FC<Props> = ({ insight, onRunAI, aiLoading }) => {
     }
   };
 
+  const resetChat = () => {
+    setMessages([
+      {
+        role: 'assistant',
+        text: insight.summary,
+        provider: insight.provider,
+        highlights: insight.recommendations.slice(0, 3),
+      },
+    ]);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -63,10 +95,15 @@ export const CoachView: React.FC<Props> = ({ insight, onRunAI, aiLoading }) => {
             Ask questions grounded in your latest Hevy, cardio, Weight Tracker, MyFitnessPal, and Gadgetbridge (Health Connect) data
           </p>
         </div>
-        <button onClick={onRunAI} disabled={aiLoading} className="vx-btn-primary">
-          <Sparkles className="h-4 w-4" />
-          {aiLoading ? 'Running Deep Analysis...' : 'Run Fresh Recovery Analysis'}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={resetChat} className="vx-btn-secondary text-xs">
+            <RotateCcw className="h-3.5 w-3.5" /> Reset Chat
+          </button>
+          <button onClick={onRunAI} disabled={aiLoading} className="vx-btn-primary text-xs">
+            <Sparkles className="h-4 w-4" />
+            {aiLoading ? 'Running Deep Analysis...' : 'Run Fresh Recovery Analysis'}
+          </button>
+        </div>
       </div>
 
       <div className="vx-card flex h-[560px] flex-col overflow-hidden">
@@ -74,18 +111,19 @@ export const CoachView: React.FC<Props> = ({ insight, onRunAI, aiLoading }) => {
           {messages.map((m, idx) => (
             <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div
-                className={`max-w-[82%] rounded-2xl p-4 text-sm leading-relaxed ${
+                className={`max-w-[85%] rounded-2xl p-4 text-sm leading-relaxed ${
                   m.role === 'user'
-                    ? 'bg-pulse text-obsidian font-medium'
+                    ? 'bg-pulse font-medium text-white shadow-sm'
                     : 'border border-borderSubtle bg-obsidian/70 text-slate-200'
                 }`}
+                style={m.role === 'user' ? { color: '#ffffff' } : undefined}
               >
                 {m.role === 'assistant' && m.provider && (
                   <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-pulse">
                     VitalX AI • {m.provider}
                   </p>
                 )}
-                <p>{m.text}</p>
+                <p className="whitespace-pre-line">{m.text}</p>
                 {m.highlights && m.highlights.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {m.highlights.map((h, i) => (
@@ -105,6 +143,7 @@ export const CoachView: React.FC<Props> = ({ insight, onRunAI, aiLoading }) => {
               </div>
             </div>
           )}
+          <div ref={bottomRef} />
         </div>
 
         <div className="border-t border-borderSubtle bg-obsidian/40 p-4">
@@ -114,7 +153,7 @@ export const CoachView: React.FC<Props> = ({ insight, onRunAI, aiLoading }) => {
                 key={s}
                 onClick={() => ask(s)}
                 disabled={sending}
-                className="rounded-full border border-borderSubtle bg-surfaceElevated/80 px-3 py-1.5 text-xs text-slate-300 transition hover:border-pulse/50 hover:text-white"
+                className="rounded-full border border-borderSubtle bg-surface px-3 py-1.5 text-xs text-slate-300 transition hover:border-pulse/60 hover:bg-pulse/10 hover:text-pulse"
               >
                 {s}
               </button>
