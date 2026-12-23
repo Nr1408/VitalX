@@ -188,6 +188,19 @@ def workouts_summary(db: Session = Depends(get_db)):
     }
 
 
+@router.delete("/workouts/{workout_id}")
+def delete_workout(workout_id: int, db: Session = Depends(get_db)):
+    """Delete a workout and its sets (useful for fixing bad imports)"""
+    workout = db.query(Workout).filter(Workout.id == workout_id).first()
+    if not workout:
+        raise HTTPException(status_code=404, detail="Workout not found")
+    
+    title = workout.title
+    db.delete(workout)
+    db.commit()
+    return {"message": f"Deleted workout: {title}", "id": workout_id}
+
+
 @router.get("/cardio", response_model=list[CardioOut])
 def list_cardio(limit: int = Query(default=40, le=200), db: Session = Depends(get_db)):
     rows = (
