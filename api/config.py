@@ -31,6 +31,10 @@ class Settings:
         ]
     )
     hevy_api_key: str = os.getenv("HEVY_API_KEY", "")
+    huawei_client_id: str = os.getenv("HUAWEI_CLIENT_ID", "")
+    huawei_client_secret: str = os.getenv("HUAWEI_CLIENT_SECRET", "")
+    huawei_region: str = os.getenv("HUAWEI_REGION", "global")
+    huawei_redirect_uri: str = os.getenv("HUAWEI_REDIRECT_URI", "")
     ai_provider: str = os.getenv("AI_PROVIDER", "builtin")
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")

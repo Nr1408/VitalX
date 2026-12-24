@@ -2,14 +2,22 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from api.config import settings
 from api.connectors.hevy import import_hevy_csv, sync_hevy_workouts
 from api.connectors.hevy_shared import backfill_hevy_links
-from api.connectors.huawei_health import import_huawei_export
+from api.connectors.huawei_health import (
+    HUAWEI_SCOPES,
+    build_huawei_auth_url,
+    exchange_huawei_code,
+    import_huawei_export,
+    sync_huawei_cloud,
+)
 from api.connectors.myfitnesspal import import_myfitnesspal_csv
 from api.connectors.weight_tracker import import_weight_file
 from api.database import get_db
@@ -105,6 +113,13 @@ def update_connector(key: str, payload: ConnectorUpdate, db: Session = Depends(g
     if key == "hevy" and current.get("api_key"):
         row.status = "configured"
         row.last_message = "API key saved — click Sync Now to pull workouts."
+    elif key == "huawei_health" and (current.get("client_id") or settings.huawei_client_id):
+        if current.get("access_token") or current.get("refresh_token"):
+            row.status = "connected"
+            row.last_message = "Huawei Health Kit connected — ready to sync."
+        else:
+            row.status = "configured"
+            row.last_message = "Huawei credentials saved — click Connect Huawei ID to authorize."
     elif key == "ai_provider":
         row.status = "connected"
         row.last_message = f"Active provider: {current.get('provider', 'builtin')}"
@@ -183,6 +198,111 @@ async def upload_weight_file(file: UploadFile = File(...), db: Session = Depends
     except Exception as exc:
         _log(db, "simple_weight_tracker", "file_import", "error", 0, str(exc))
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/huawei/auth-url")
+def get_huawei_auth_url(request: Request, db: Session = Depends(get_db)):
+    row = _get_or_create(db, "huawei_health")
+    cfg = json.loads(row.config_json or "{}")
+    client_id = (cfg.get("client_id") or settings.huawei_client_id or "").strip()
+    if not client_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Save your Huawei Health Kit Client ID (App ID) first.",
+        )
+    base = str(request.base_url).rstrip("/")
+    redirect_uri = (cfg.get("redirect_uri") or settings.huawei_redirect_uri or f"{base}/api/v1/connectors/huawei/callback").strip()
+    auth_url = build_huawei_auth_url(client_id=client_id, redirect_uri=redirect_uri)
+    return {
+        "auth_url": auth_url,
+        "redirect_uri": redirect_uri,
+        "scopes": HUAWEI_SCOPES,
+    }
+
+
+@router.get("/huawei/callback")
+async def huawei_oauth_callback(
+    request: Request,
+    code: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    error_description: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    if error or not code:
+        reason = error_description or error or "Missing authorization code from Huawei."
+        _log(db, "huawei_health", "oauth_callback", "error", 0, reason)
+        return RedirectResponse(url=f"/?huawei=error&msg={quote(reason)}")
+
+    row = _get_or_create(db, "huawei_health")
+    cfg = json.loads(row.config_json or "{}")
+    client_id = (cfg.get("client_id") or settings.huawei_client_id or "").strip()
+    client_secret = (cfg.get("client_secret") or settings.huawei_client_secret or "").strip()
+    if not client_id or not client_secret:
+        reason = "Huawei Client ID or Client Secret is missing."
+        _log(db, "huawei_health", "oauth_callback", "error", 0, reason)
+        return RedirectResponse(url=f"/?huawei=error&msg={quote(reason)}")
+
+    base = str(request.base_url).rstrip("/")
+    redirect_uri = (cfg.get("redirect_uri") or settings.huawei_redirect_uri or f"{base}/api/v1/connectors/huawei/callback").strip()
+    try:
+        tokens = await exchange_huawei_code(client_id, client_secret, code, redirect_uri)
+        cfg.update(tokens)
+        cfg["client_id"] = client_id
+        cfg["client_secret"] = client_secret
+        cfg["redirect_uri"] = redirect_uri
+        row.config_json = json.dumps(cfg)
+        row.status = "connected"
+        row.last_message = "Huawei ID authorized! Click Sync Now to pull data."
+        db.commit()
+        _log(db, "huawei_health", "oauth_connect", "success", 1, "Connected Huawei Health Kit via OAuth 2.0.")
+        return RedirectResponse(url="/?huawei=connected")
+    except Exception as exc:
+        _log(db, "huawei_health", "oauth_callback", "error", 0, str(exc))
+        return RedirectResponse(url=f"/?huawei=error&msg={quote(str(exc)[:200])}")
+
+
+@router.post("/huawei/sync")
+async def trigger_huawei_sync(
+    days: int = Query(default=90, ge=1, le=365),
+    db: Session = Depends(get_db),
+):
+    row = _get_or_create(db, "huawei_health")
+    cfg = json.loads(row.config_json or "{}")
+    if not cfg.get("client_id") and settings.huawei_client_id:
+        cfg["client_id"] = settings.huawei_client_id
+    if not cfg.get("client_secret") and settings.huawei_client_secret:
+        cfg["client_secret"] = settings.huawei_client_secret
+    if not cfg.get("region") and settings.huawei_region:
+        cfg["region"] = settings.huawei_region
+
+    try:
+        res = await sync_huawei_cloud(db, cfg, days=days)
+        if res.get("updated_tokens"):
+            cfg.update(res["updated_tokens"])
+            row.config_json = json.dumps(cfg)
+        row.status = "connected"
+        row.last_synced_at = datetime.now(timezone.utc)
+        row.last_message = res["message"]
+        db.commit()
+        _log(db, "huawei_health", "cloud_sync", "success", res["processed"], res["message"])
+        return {k: v for k, v in res.items() if k != "updated_tokens"}
+    except Exception as exc:
+        _log(db, "huawei_health", "cloud_sync", "error", 0, str(exc))
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/huawei/disconnect")
+def disconnect_huawei(db: Session = Depends(get_db)):
+    row = _get_or_create(db, "huawei_health")
+    cfg = json.loads(row.config_json or "{}")
+    for key in ("access_token", "refresh_token", "token_expires_at", "scope"):
+        cfg.pop(key, None)
+    row.config_json = json.dumps(cfg)
+    row.status = "configured" if cfg.get("client_id") else "ready"
+    row.last_message = "Disconnected Huawei ID OAuth tokens. Existing synced records were kept."
+    db.commit()
+    _log(db, "huawei_health", "oauth_disconnect", "info", 0, "Disconnected Huawei Health Kit OAuth tokens.")
+    return {"ok": True, "message": row.last_message}
 
 
 @router.post("/huawei/import")

@@ -40,6 +40,9 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
   const [hcStatus, setHcStatus] = useState<SyncStatus>(healthConnectSync.getStatus());
 
   const [hevyKey, setHevyKey] = useState('');
+  const [huaweiClientId, setHuaweiClientId] = useState('');
+  const [huaweiClientSecret, setHuaweiClientSecret] = useState('');
+  const [huaweiRegion, setHuaweiRegion] = useState('global');
   const [aiProvider, setAiProvider] = useState('builtin');
   const [aiKey, setAiKey] = useState('');
   const [aiModel, setAiModel] = useState('gemini-2.5-flash');
@@ -58,6 +61,10 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
     const aiCfg = res.connectors.find((c) => c.key === 'ai_provider')?.config;
     if (aiCfg?.provider) setAiProvider(aiCfg.provider);
     if (aiCfg?.gemini_model) setAiModel(aiCfg.gemini_model);
+
+    const hwCfg = res.connectors.find((c) => c.key === 'huawei_health')?.config;
+    if (hwCfg?.client_id) setHuaweiClientId(hwCfg.client_id);
+    if (hwCfg?.region) setHuaweiRegion(hwCfg.region);
     
     // Check if Health Connect is configured & permissions granted
     if (Capacitor.isNativePlatform()) {
@@ -69,6 +76,15 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
 
   useEffect(() => {
     setIsNative(Capacitor.isNativePlatform());
+    const params = new URLSearchParams(window.location.search);
+    const hwState = params.get('huawei');
+    if (hwState === 'connected') {
+      flash('Huawei Health Kit connected! Click "Sync Now" to pull your watch data.');
+      window.history.replaceState({}, '', window.location.pathname);
+    } else if (hwState === 'error') {
+      flash(`Huawei connection failed: ${params.get('msg') || 'Unknown error'}`);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
     const unsub = healthConnectSync.subscribe(setHcStatus);
     load();
     return unsub;
@@ -377,22 +393,118 @@ export const ConnectionsView: React.FC<Props> = ({ hasDemo, onRefresh }) => {
           )}
         </div>
 
-        {/* Gadgetbridge (Watch → Health Connect) */}
+        {/* Huawei Health Kit Cloud API (Direct OAuth 2.0) */}
         <div className="vx-card p-6">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-base font-bold text-white">Gadgetbridge (Watch → Health Connect)</h3>
-              <p className="text-xs text-slate-400">Auto-synced 4× daily via Android Health Connect — no paid bridge app needed</p>
+              <h3 className="text-base font-bold text-white">Huawei Health Kit (Cloud API)</h3>
+              <p className="text-xs text-slate-400">Free direct OAuth sync for sleep, naps, steps, HR, resting HR & cardio — no paid bridge app</p>
             </div>
-            <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${statusBadge(byKey('huawei_health')?.status || 'connected')}`}>
-              {byKey('huawei_health')?.status || 'connected'}
+            <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${statusBadge(byKey('huawei_health')?.status || 'ready')}`}>
+              {byKey('huawei_health')?.status || 'ready'}
             </span>
           </div>
-          <div className="mb-3 rounded-xl border border-pulse/25 bg-pulse/5 p-3 text-xs text-slate-300">
-            Reads <strong>Sleep</strong>, <strong>Resting HR</strong>, <strong>Heart Rate</strong>, <strong>Steps</strong>, and{' '}
-            <strong>Exercise Sessions</strong> straight from Google Health Connect via VitalX Mobile.
+
+          <div className="space-y-3 rounded-xl border border-borderSubtle bg-obsidian/40 p-3.5 text-xs">
+            <div className="text-slate-400">
+              Redirect URI for AppGallery Connect:{' '}
+              <code className="break-all text-cyanGlow">
+                {`${Capacitor.isNativePlatform() ? 'https://vital-x-xi.vercel.app' : window.location.origin}/api/v1/connectors/huawei/callback`}
+              </code>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input
+                type="text"
+                placeholder="Huawei Client ID (App ID)"
+                value={huaweiClientId}
+                onChange={(e) => setHuaweiClientId(e.target.value)}
+                className="vx-input text-xs"
+              />
+              <input
+                type="password"
+                placeholder={byKey('huawei_health')?.config?.client_secret_set ? 'Client Secret saved (enter to replace)' : 'Huawei Client Secret'}
+                value={huaweiClientSecret}
+                onChange={(e) => setHuaweiClientSecret(e.target.value)}
+                className="vx-input text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={huaweiRegion}
+                onChange={(e) => setHuaweiRegion(e.target.value)}
+                className="vx-input max-w-[220px] text-xs"
+              >
+                <option value="global">Global / India / Asia-Pacific</option>
+                <option value="eu">Europe (EU)</option>
+                <option value="cn">China</option>
+              </select>
+              <button
+                onClick={() =>
+                  runAction('huawei-save', async () => {
+                    const payload: Record<string, any> = {
+                      client_id: huaweiClientId.trim(),
+                      region: huaweiRegion,
+                    };
+                    if (huaweiClientSecret.trim()) {
+                      payload.client_secret = huaweiClientSecret.trim();
+                    }
+                    await api.updateConnector('huawei_health', payload);
+                    setHuaweiClientSecret('');
+                    return { message: 'Huawei Health Kit credentials saved.' };
+                  })
+                }
+                disabled={busy === 'huawei-save' || !huaweiClientId.trim()}
+                className="vx-btn-secondary text-xs"
+              >
+                Save Credentials
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={async () => {
+                  setBusy('huawei-auth');
+                  try {
+                    const { auth_url } = await api.getHuaweiAuthUrl();
+                    window.location.href = auth_url;
+                  } catch (err: any) {
+                    flash(`Huawei auth error: ${err.message}`);
+                  } finally {
+                    setBusy(null);
+                  }
+                }}
+                disabled={busy === 'huawei-auth'}
+                className="vx-btn-primary text-xs"
+              >
+                {byKey('huawei_health')?.config?.access_token_set || byKey('huawei_health')?.config?.refresh_token_set
+                  ? 'Reconnect Huawei ID'
+                  : 'Connect Huawei ID'}
+              </button>
+
+              {(byKey('huawei_health')?.config?.access_token_set || byKey('huawei_health')?.config?.refresh_token_set) && (
+                <>
+                  <button
+                    onClick={() => runAction('huawei-sync', () => api.syncHuawei(90))}
+                    disabled={busy === 'huawei-sync'}
+                    className="vx-btn-secondary border-pulse/40 text-xs text-pulse hover:bg-pulse/10"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> {busy === 'huawei-sync' ? 'Syncing...' : 'Sync Now'}
+                  </button>
+                  <button
+                    onClick={() => runAction('huawei-disconnect', api.disconnectHuawei)}
+                    disabled={busy === 'huawei-disconnect'}
+                    className="vx-btn-secondary text-xs text-roseAlert hover:border-roseAlert/50"
+                  >
+                    Disconnect
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-          <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-borderSubtle bg-obsidian/40 px-4 py-4 text-center transition hover:border-cyanGlow/60">
+
+          <label className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-borderSubtle bg-obsidian/40 px-4 py-4 text-center transition hover:border-cyanGlow/60">
             <Upload className="mb-1.5 h-5 w-5 text-cyanGlow" />
             <span className="text-xs font-medium text-slate-200">Optional: Manual .ZIP / .JSON / .CSV Biometrics Import</span>
             <input

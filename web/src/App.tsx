@@ -43,7 +43,10 @@ const NAV = [
 ];
 
 export default function App() {
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.has('huawei') ? 'connections' : 'overview';
+  });
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     localStorage.getItem('vitalx-theme') === 'dark' ? 'dark' : 'light',
   );

@@ -115,6 +115,9 @@ export const api = {
       body: JSON.stringify({ config }),
     }),
   syncHevy: (force = false) => request<{ message: string }>(`/api/v1/connectors/hevy/sync${force ? '?force=true' : ''}`, { method: 'POST' }),
+  getHuaweiAuthUrl: () => request<{ auth_url: string; redirect_uri: string; scopes: string[] }>('/api/v1/connectors/huawei/auth-url'),
+  syncHuawei: (days = 90) => request<{ message: string; processed: number; warnings?: string[] }>(`/api/v1/connectors/huawei/sync?days=${days}`, { method: 'POST' }),
+  disconnectHuawei: () => request<{ message: string }>('/api/v1/connectors/huawei/disconnect', { method: 'POST' }),
   fixWorkoutVolumes: () => request<{ message: string; fixed: number }>('/api/v1/connectors/admin/fix-workout-volumes', { method: 'POST' }),
   uploadFile: async (endpoint: string, file: File) => {
     const fd = new FormData();

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from api.config import settings
 from api.connectors.hevy import sync_hevy_workouts
 from api.connectors.hevy_shared import backfill_hevy_links
+from api.connectors.huawei_health import sync_huawei_cloud
 from api.database import SessionLocal
 from api.models import ConnectorConfig, RecoveryAnalysis, SyncLog
 from api.services.ai_coach import generate_recovery_insight
@@ -101,6 +102,29 @@ async def run_full_cloud_sync(db: Session, trigger_label: str = "manual", auto_a
             results["hevy"] = {"ok": True, "message": f"Backfilled {link_stats['updated']} Hevy shared workout(s)."}
         else:
             results["hevy"] = {"ok": False, "skipped": True, "message": "Hevy API key not configured (using Health Connect links / CSV)."}
+
+    # Huawei Health Kit Cloud API
+    huawei_row = db.query(ConnectorConfig).filter(ConnectorConfig.key == "huawei_health").first()
+    huawei_cfg = json.loads(huawei_row.config_json or "{}") if huawei_row else {}
+    if not huawei_cfg.get("client_id") and settings.huawei_client_id:
+        huawei_cfg["client_id"] = settings.huawei_client_id
+    if not huawei_cfg.get("client_secret") and settings.huawei_client_secret:
+        huawei_cfg["client_secret"] = settings.huawei_client_secret
+    if huawei_cfg.get("client_id") and (huawei_cfg.get("access_token") or huawei_cfg.get("refresh_token")):
+        try:
+            hw_res = await sync_huawei_cloud(db, huawei_cfg, days=30)
+            if hw_res.get("updated_tokens") and huawei_row:
+                huawei_cfg.update(hw_res["updated_tokens"])
+                huawei_row.config_json = json.dumps(huawei_cfg)
+            results["huawei_health"] = {"ok": True, "message": hw_res["message"]}
+            if huawei_row:
+                huawei_row.status = "connected"
+                huawei_row.last_synced_at = datetime.now(timezone.utc)
+                huawei_row.last_message = hw_res["message"]
+            db.add(SyncLog(source="huawei_health", action=f"cloud_sync:{trigger_label}", status="success", records_processed=hw_res["processed"], message=hw_res["message"]))
+        except Exception as exc:
+            results["huawei_health"] = {"ok": False, "message": str(exc)}
+            db.add(SyncLog(source="huawei_health", action=f"cloud_sync:{trigger_label}", status="error", records_processed=0, message=str(exc)))
 
     # Optionally refresh AI Recovery Analysis with all 5 sources
     if auto_analyze:
